@@ -1,0 +1,205 @@
+import logging
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.services.loan_service import confirm_loan_by_signature, repay_loan
+from app.services.mpesa_service import (
+    extract_c2b_fields,
+    extract_stk_callback_fields,
+    extract_webhook_fields,
+    stk_push,
+)
+from app.utils.security import has_required_json_fields, is_safe_content_type, is_valid_webhook_token
+from app.utils.validators import parse_account_reference, parse_amount, validate_phone
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/mpesa", tags=["mpesa"])
+
+
+def _process_payment_from_payload(
+    *,
+    db: Session,
+    phone: str | None,
+    amount: float | None,
+    ref: str | None,
+    account_ref: str = "",
+) -> dict:
+    if not phone or not validate_phone(phone):
+        raise HTTPException(status_code=400, detail="Invalid phone")
+    if amount is None or amount <= 0:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    if not ref:
+        raise HTTPException(status_code=400, detail="Missing transaction reference")
+
+    loan_id = parse_account_reference(account_ref)
+
+    if loan_id is not None:
+        updated = repay_loan(db, loan_id=loan_id, payer_phone=phone, amount=amount, mpesa_ref=ref)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Loan not found for repayment")
+        logger.info("Repayment processed loan_id=%s ref=%s amount=%s", updated.id, ref, amount)
+        return {"ResultCode": 0, "ResultDesc": "Repayment processed"}
+
+    updated = confirm_loan_by_signature(db, borrower_phone=phone, amount=amount, mpesa_ref=ref)
+    if not updated:
+        logger.warning("No pending loan found for signature phone=%s ref=%s", phone, ref)
+        return {"ResultCode": 1, "ResultDesc": "No pending loan found"}
+
+    logger.info("Loan signature confirmed loan_id=%s ref=%s", updated.id, ref)
+    return {"ResultCode": 0, "ResultDesc": "Accepted"}
+
+
+@router.post("/webhook")
+async def mpesa_webhook(request: Request, db: Session = Depends(get_db)) -> dict:
+    if not is_safe_content_type(request):
+        raise HTTPException(status_code=415, detail="Unsupported content type")
+    if not is_valid_webhook_token(request):
+        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
+
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+
+    if has_required_json_fields(payload, ["phone", "amount", "ref"]):
+        phone = payload.get("phone")
+        amount = parse_amount(payload.get("amount"))
+        ref = str(payload.get("ref")).strip()
+        account_ref = str(payload.get("account_ref") or "").strip()
+    else:
+        phone, amount, ref = extract_webhook_fields(payload)
+        account_ref = str(payload.get("AccountReference") or payload.get("BillRefNumber") or "").strip()
+
+    return _process_payment_from_payload(
+        db=db,
+        phone=phone,
+        amount=amount,
+        ref=ref,
+        account_ref=account_ref,
+    )
+
+
+@router.post("/c2b/validation")
+async def c2b_validation(request: Request) -> dict:
+    if not is_safe_content_type(request):
+        raise HTTPException(status_code=415, detail="Unsupported content type")
+    if not is_valid_webhook_token(request):
+        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+    parsed = extract_c2b_fields(payload)
+    if not parsed["phone"] or parsed["amount"] is None:
+        return {"ResultCode": "C2B00012", "ResultDesc": "Rejected"}
+    return {"ResultCode": "0", "ResultDesc": "Accepted"}
+
+
+@router.post("/c2b/confirmation")
+async def c2b_confirmation(request: Request, db: Session = Depends(get_db)) -> dict:
+    if not is_safe_content_type(request):
+        raise HTTPException(status_code=415, detail="Unsupported content type")
+    if not is_valid_webhook_token(request):
+        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+
+    parsed = extract_c2b_fields(payload)
+    return _process_payment_from_payload(
+        db=db,
+        phone=parsed["phone"],
+        amount=parsed["amount"],
+        ref=parsed["ref"],
+        account_ref=parsed["account_ref"],
+    )
+
+
+@router.post("/stk/callback")
+async def stk_callback(request: Request, db: Session = Depends(get_db)) -> dict:
+    if not is_safe_content_type(request):
+        raise HTTPException(status_code=415, detail="Unsupported content type")
+    if not is_valid_webhook_token(request):
+        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
+    payload = await request.json()
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid payload")
+
+    parsed = extract_stk_callback_fields(payload)
+    if parsed.get("result_code") not in (None, 0):
+        logger.warning("STK callback failed result_code=%s desc=%s", parsed.get("result_code"), parsed.get("result_desc"))
+        return {"ResultCode": 0, "ResultDesc": "Received failed STK callback"}
+
+    return _process_payment_from_payload(
+        db=db,
+        phone=parsed["phone"],
+        amount=parsed["amount"],
+        ref=parsed["ref"],
+        account_ref=parsed["account_ref"],
+    )
+
+
+@router.post("/stk-push")
+async def trigger_stk_push(payload: dict) -> dict:
+    phone = payload.get("phone")
+    amount = parse_amount(payload.get("amount"))
+    loan_id = payload.get("loan_id")
+    account_reference = str(payload.get("account_reference") or "").strip()
+    transaction_desc = str(payload.get("transaction_desc") or "Zowra Credit repayment").strip()
+
+    if not phone or not validate_phone(phone):
+        raise HTTPException(status_code=400, detail="Invalid phone")
+    if amount is None:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+    if not account_reference:
+        account_reference = f"LOAN-{loan_id}" if isinstance(loan_id, int) else "ZOWRA-CREDIT"
+
+    response = stk_push(
+        phone=phone,
+        amount=amount,
+        account_reference=account_reference,
+        transaction_desc=transaction_desc,
+    )
+    return {"message": "STK push initiated", "data": response}
+
+
+@router.post("/simulate")
+async def simulate_mpesa_payload(payload: dict, db: Session = Depends(get_db)) -> dict:
+    phone = payload.get("phone")
+    amount = parse_amount(payload.get("amount"))
+    action = str(payload.get("action", "signature")).strip().lower()
+    ref = str(payload.get("ref") or f"SIM-{uuid4().hex[:10].upper()}")
+
+    if not phone or not validate_phone(phone):
+        raise HTTPException(status_code=400, detail="Invalid phone")
+    if amount is None or amount <= 0:
+        raise HTTPException(status_code=400, detail="Invalid amount")
+
+    if action == "repayment":
+        loan_id = payload.get("loan_id")
+        if not isinstance(loan_id, int):
+            raise HTTPException(status_code=400, detail="loan_id must be an integer")
+        updated = repay_loan(db, loan_id=loan_id, payer_phone=phone, amount=amount, mpesa_ref=ref)
+        if not updated:
+            raise HTTPException(status_code=404, detail="Loan not found")
+        return {
+            "message": "repayment recorded",
+            "loan_id": updated.id,
+            "status": updated.status,
+            "balance": updated.balance,
+            "amount_repaid": updated.amount_repaid,
+            "ref": ref,
+        }
+
+    updated = confirm_loan_by_signature(db, borrower_phone=phone, amount=amount, mpesa_ref=ref)
+    if not updated:
+        raise HTTPException(status_code=404, detail="No pending loan found")
+    return {
+        "message": "signature recorded",
+        "loan_id": updated.id,
+        "status": updated.status,
+        "balance": updated.balance,
+        "amount_repaid": updated.amount_repaid,
+        "ref": ref,
+    }

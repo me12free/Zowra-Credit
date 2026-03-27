@@ -1,0 +1,52 @@
+from fastapi import APIRouter, Depends, Header, HTTPException
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.services.loan_service import get_admin_dashboard_summary, list_all_loans, list_users
+from app.utils.security import is_admin_token_valid
+
+router = APIRouter(prefix="/admin", tags=["admin"])
+
+
+def require_admin(x_admin_token: str = Header(default="", alias="X-Admin-Token")) -> None:
+    if not x_admin_token or not is_admin_token_valid(x_admin_token):
+        raise HTTPException(status_code=401, detail="Unauthorized admin access")
+
+
+@router.get("/summary", dependencies=[Depends(require_admin)])
+def admin_summary(db: Session = Depends(get_db)) -> dict:
+    return get_admin_dashboard_summary(db)
+
+
+@router.get("/users", dependencies=[Depends(require_admin)])
+def admin_users(offset: int = 0, limit: int = 100, db: Session = Depends(get_db)) -> list[dict]:
+    users = list_users(db, offset=offset, limit=limit)
+    return [
+        {
+            "id": user.id,
+            "phone": user.phone,
+            "role": user.role,
+            "created_at": user.created_at,
+        }
+        for user in users
+    ]
+
+
+@router.get("/loans", dependencies=[Depends(require_admin)])
+def admin_loans(offset: int = 0, limit: int = 100, db: Session = Depends(get_db)) -> list[dict]:
+    loans = list_all_loans(db, offset=offset, limit=limit)
+    return [
+        {
+            "id": loan.id,
+            "lender_phone": loan.lender_phone,
+            "borrower_phone": loan.borrower_phone,
+            "amount": loan.amount,
+            "amount_repaid": loan.amount_repaid,
+            "balance": loan.balance,
+            "status": loan.status,
+            "created_at": loan.created_at,
+            "confirmed_at": loan.confirmed_at,
+            "repaid_at": loan.repaid_at,
+        }
+        for loan in loans
+    ]
