@@ -4,18 +4,43 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import require_client_token
 from app.services.loan_service import (
     create_loan,
     get_loan_by_id_for_phone,
+    get_loans_grouped_for_phone,
     get_user_dashboard_summary,
     list_loans_for_phone,
     list_payments_for_loan,
+    list_repayable_loans_for_borrower,
     repay_loan,
 )
 from app.services.mpesa_service import DarajaRequestError, send_loan_acceptance_stk
-from app.utils.validators import parse_amount, validate_phone
+from app.utils.validators import normalize_phone, parse_amount, validate_phone
 
-router = APIRouter(prefix="/api/v1", tags=["loans"])
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["loans"],
+    dependencies=[Depends(require_client_token)],
+)
+
+
+def _loan_row_for_phone(loan, phone: str) -> dict:
+    n = normalize_phone(phone)
+    role = "borrower" if loan.borrower_phone == n else "lender"
+    return {
+        "id": loan.id,
+        "lender_phone": loan.lender_phone,
+        "borrower_phone": loan.borrower_phone,
+        "amount": loan.amount,
+        "amount_repaid": loan.amount_repaid,
+        "balance": loan.balance,
+        "status": loan.status,
+        "created_at": loan.created_at,
+        "confirmed_at": loan.confirmed_at,
+        "repaid_at": loan.repaid_at,
+        "your_role": role,
+    }
 
 
 @router.get("/loans")
@@ -23,19 +48,35 @@ def get_loans(phone: str, db: Session = Depends(get_db)) -> list[dict]:
     if not validate_phone(phone):
         raise HTTPException(status_code=400, detail="Invalid phone")
     loans = list_loans_for_phone(db, phone)
-    return [
-        {
-            "id": loan.id,
-            "lender_phone": loan.lender_phone,
-            "borrower_phone": loan.borrower_phone,
-            "amount": loan.amount,
-            "amount_repaid": loan.amount_repaid,
-            "balance": loan.balance,
-            "status": loan.status,
-            "created_at": loan.created_at,
-        }
-        for loan in loans
-    ]
+    return [_loan_row_for_phone(loan, phone) for loan in loans]
+
+
+@router.get("/loans/grouped")
+def get_loans_grouped(phone: str, db: Session = Depends(get_db)) -> dict:
+    """Loans split by role for dashboard UIs (borrow vs lend, pending acceptance)."""
+    if not validate_phone(phone):
+        raise HTTPException(status_code=400, detail="Invalid phone")
+    grouped = get_loans_grouped_for_phone(db, phone)
+    return {
+        "phone": grouped["phone"],
+        "as_borrower": [_loan_row_for_phone(l, phone) for l in grouped["as_borrower"]],
+        "as_lender": [_loan_row_for_phone(l, phone) for l in grouped["as_lender"]],
+        "pending_acceptance_as_borrower": [
+            _loan_row_for_phone(l, phone) for l in grouped["pending_acceptance_as_borrower"]
+        ],
+        "pending_acceptance_as_lender": [
+            _loan_row_for_phone(l, phone) for l in grouped["pending_acceptance_as_lender"]
+        ],
+    }
+
+
+@router.get("/loans/repayable")
+def get_repayable_loans(phone: str, db: Session = Depends(get_db)) -> list[dict]:
+    """Confirmed loans with balance > 0 (borrower may repay)."""
+    if not validate_phone(phone):
+        raise HTTPException(status_code=400, detail="Invalid phone")
+    loans = list_repayable_loans_for_borrower(db, phone)
+    return [_loan_row_for_phone(loan, phone) for loan in loans]
 
 
 @router.post("/loans")
@@ -71,18 +112,7 @@ def get_loan(loan_id: int, phone: str, db: Session = Depends(get_db)) -> dict:
     loan = get_loan_by_id_for_phone(db, loan_id=loan_id, phone=phone)
     if not loan:
         raise HTTPException(status_code=404, detail="Loan not found")
-    return {
-        "id": loan.id,
-        "lender_phone": loan.lender_phone,
-        "borrower_phone": loan.borrower_phone,
-        "amount": loan.amount,
-        "amount_repaid": loan.amount_repaid,
-        "balance": loan.balance,
-        "status": loan.status,
-        "created_at": loan.created_at,
-        "confirmed_at": loan.confirmed_at,
-        "repaid_at": loan.repaid_at,
-    }
+    return _loan_row_for_phone(loan, phone)
 
 
 @router.get("/loans/{loan_id}/ledger")

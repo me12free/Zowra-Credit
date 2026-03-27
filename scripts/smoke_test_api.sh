@@ -18,6 +18,11 @@ pass() { echo "OK   $*"; }
 fail() { echo "FAIL $*"; exit 1; }
 
 json_hdr=(-H "Content-Type: application/json")
+# CLIENT_API_TOKEN: required for /api/v1/* and stk-push/simulate when set in .env
+api_hdr=("${json_hdr[@]}")
+if [[ -n "${CLIENT_API_TOKEN:-}" ]]; then
+  api_hdr+=(-H "X-Client-Token: $CLIENT_API_TOKEN")
+fi
 webhook_hdr=()
 if [[ -n "$WH" ]]; then
   webhook_hdr=(-H "X-Zowra-Webhook-Token: $WH")
@@ -37,38 +42,43 @@ BORROWER="254722222222"
 AMOUNT="500"
 
 echo "=== POST /api/v1/loans (create pending loan) ==="
-code=$(curl -s -o /tmp/zowra_create.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/api/v1/loans" \
+code=$(curl -s -o /tmp/zowra_create.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/api/v1/loans" \
   -d "{\"lender_phone\":\"$LENDER\",\"borrower_phone\":\"$BORROWER\",\"amount\":$AMOUNT}")
 [[ "$code" == "200" ]] || fail "create loan $code $(cat /tmp/zowra_create.json)"
 LOAN_ID=$(python3 -c "import json; print(json.load(open('/tmp/zowra_create.json'))['loan_id'])")
 pass "create loan loan_id=$LOAN_ID"
 
+echo "=== GET /api/v1/loans/grouped & repayable ==="
+curl -s -o /tmp/zowra_grp.json "${api_hdr[@]}" "$BASE/api/v1/loans/grouped?phone=$BORROWER"
+curl -s -o /tmp/zowra_repable.json "${api_hdr[@]}" "$BASE/api/v1/loans/repayable?phone=$BORROWER"
+pass "grouped + repayable"
+
 echo "=== POST /mpesa/simulate (signature) ==="
-code=$(curl -s -o /tmp/zowra_sig.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/mpesa/simulate" \
+code=$(curl -s -o /tmp/zowra_sig.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/mpesa/simulate" \
   -d "{\"phone\":\"$BORROWER\",\"amount\":1,\"action\":\"signature\",\"loan_id\":$LOAN_ID,\"ref\":\"SMOKE-SIG-${RANDOM}\"}")
 [[ "$code" == "200" ]] || fail "simulate signature $code $(cat /tmp/zowra_sig.json)"
 pass "simulate signature"
 
 echo "=== GET /api/v1/loans & dashboard ==="
-curl -s -o /tmp/zowra_loans_b.json "$BASE/api/v1/loans?phone=$BORROWER"
-curl -s -o /tmp/zowra_dash.json "$BASE/api/v1/dashboard/summary?phone=$BORROWER"
+curl -s -o /tmp/zowra_loans_b.json "${api_hdr[@]}" "$BASE/api/v1/loans?phone=$BORROWER"
+curl -s -o /tmp/zowra_dash.json "${api_hdr[@]}" "$BASE/api/v1/dashboard/summary?phone=$BORROWER"
 pass "loans + dashboard (borrower)"
 
 echo "=== GET /api/v1/loans/{id} & ledger ==="
-code=$(curl -s -o /tmp/zowra_loan_one.json -w "%{http_code}" "$BASE/api/v1/loans/$LOAN_ID?phone=$BORROWER")
+code=$(curl -s -o /tmp/zowra_loan_one.json -w "%{http_code}" "${api_hdr[@]}" "$BASE/api/v1/loans/$LOAN_ID?phone=$BORROWER")
 [[ "$code" == "200" ]] || fail "get loan $code"
-code=$(curl -s -o /tmp/zowra_ledger.json -w "%{http_code}" "$BASE/api/v1/loans/$LOAN_ID/ledger?phone=$BORROWER")
+code=$(curl -s -o /tmp/zowra_ledger.json -w "%{http_code}" "${api_hdr[@]}" "$BASE/api/v1/loans/$LOAN_ID/ledger?phone=$BORROWER")
 [[ "$code" == "200" ]] || fail "ledger $code"
 pass "loan detail + ledger"
 
 echo "=== POST /mpesa/simulate (repayment — partial) ==="
-code=$(curl -s -o /tmp/zowra_rep.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/mpesa/simulate" \
+code=$(curl -s -o /tmp/zowra_rep.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/mpesa/simulate" \
   -d "{\"phone\":\"$BORROWER\",\"amount\":200,\"action\":\"repayment\",\"loan_id\":$LOAN_ID,\"ref\":\"SMOKE-REP-001\"}")
 [[ "$code" == "200" ]] || fail "simulate repayment $code $(cat /tmp/zowra_rep.json)"
 pass "simulate repayment"
 
 echo "=== POST /api/v1/loans/{id}/repay (API repay) ==="
-code=$(curl -s -o /tmp/zowra_api_rep.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/api/v1/loans/$LOAN_ID/repay" \
+code=$(curl -s -o /tmp/zowra_api_rep.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/api/v1/loans/$LOAN_ID/repay" \
   -d "{\"phone\":\"$BORROWER\",\"amount\":300,\"ref\":\"SMOKE-API-REP-001\"}")
 [[ "$code" == "200" ]] || fail "api repay $code $(cat /tmp/zowra_api_rep.json)"
 pass "api repay (should complete loan if balance was 300 after partial)"
@@ -85,7 +95,7 @@ pass "ussd callback (plain text)"
 
 echo "=== POST /mpesa/webhook (simple JSON) ==="
 # Second loan for webhook test: new pending loan then confirm via webhook
-code=$(curl -s -o /tmp/zowra_w_loan.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/api/v1/loans" \
+code=$(curl -s -o /tmp/zowra_w_loan.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/api/v1/loans" \
   -d "{\"lender_phone\":\"$LENDER\",\"borrower_phone\":\"254733333333\",\"amount\":100}")
 [[ "$code" == "200" ]] || fail "webhook prep loan $code"
 WLOAN=$(python3 -c "import json; print(json.load(open('/tmp/zowra_w_loan.json'))['loan_id'])")
@@ -105,7 +115,7 @@ pass "c2b validation + confirmation"
 
 echo "=== POST /mpesa/stk/callback (minimal success shape) ==="
 # Need a fresh loan for stk path or use repayment on existing — use another borrower
-code=$(curl -s -o /tmp/zowra_stk_loan.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/api/v1/loans" \
+code=$(curl -s -o /tmp/zowra_stk_loan.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/api/v1/loans" \
   -d "{\"lender_phone\":\"$LENDER\",\"borrower_phone\":\"254744444444\",\"amount\":200}")
 [[ "$code" == "200" ]] || fail "stk prep loan $code"
 STK_LOAN=$(python3 -c "import json; print(json.load(open('/tmp/zowra_stk_loan.json'))['loan_id'])")
@@ -138,7 +148,7 @@ code=$(curl -s -o /tmp/zowra_stkcb.json -w "%{http_code}" "${json_hdr[@]}" "${we
 pass "stk callback (signature for pending loan)"
 
 echo "=== POST /mpesa/stk-push (may fail without real Daraja sandbox) ==="
-code=$(curl -s -o /tmp/zowra_stkpush.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/mpesa/stk-push" \
+code=$(curl -s -o /tmp/zowra_stkpush.json -w "%{http_code}" "${api_hdr[@]}" -X POST "$BASE/mpesa/stk-push" \
   -d "{\"phone\":\"254755555555\",\"amount\":1,\"loan_id\":$STK_LOAN,\"transaction_desc\":\"smoke\"}")
 if [[ "$code" == "200" ]]; then
   pass "stk-push (Daraja accepted)"

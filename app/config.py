@@ -29,6 +29,8 @@ class Settings:
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
     admin_api_token: str = os.getenv("ADMIN_API_TOKEN", "change-me-admin-token")
     mpesa_webhook_token: str = os.getenv("MPESA_WEBHOOK_TOKEN", "")
+    # Frontend / mobile apps: send as X-Client-Token or Authorization: Bearer
+    client_api_token: str = os.getenv("CLIENT_API_TOKEN", "")
 
 
 settings = Settings()

@@ -54,6 +54,7 @@ The current demo focuses on farmer credit to keep judging simple, while the plat
 3. Install dependencies with `pip install -r requirements.txt`.
 4. Run the API with `uvicorn app.main:app --reload`.
 5. Connect Africa's Talking USSD callback and M-Pesa webhook URLs.
+6. Generate tokens with `python3 scripts/generate_secrets.py` and set `CLIENT_API_TOKEN` for frontend/mobile. When set, send `X-Client-Token: <value>` (or `Authorization: Bearer <value>`) on `/api/v1/*`, `POST /mpesa/stk-push`, and `POST /mpesa/simulate`.
 
 ## Run with Docker (Recommended)
 
@@ -68,17 +69,24 @@ The current demo focuses on farmer credit to keep judging simple, while the plat
 
 ## Core API Endpoints
 
-- `POST /ussd` - Africa's Talking USSD callback
-- `POST /mpesa/stk-push` - trigger STK push
-- `POST /mpesa/stk/callback` - Daraja STK callback receiver
-- `POST /mpesa/c2b/validation` - Daraja C2B validation receiver
-- `POST /mpesa/c2b/confirmation` - Daraja C2B confirmation receiver
-- `GET /api/v1/loans?phone=2547XXXXXXXX` - list user loans (lender or borrower)
-- `POST /api/v1/loans` - create loan from app/frontend
+- `GET /health` - health check (public)
+- `POST /ussd` - Africa's Talking USSD callback (public; no client token)
+- `POST /mpesa/stk-push` - trigger STK push (client token if `CLIENT_API_TOKEN` is set)
+- `POST /mpesa/simulate` - simulate M-Pesa flows for testing (client token if set)
+- `POST /mpesa/stk/callback` - Daraja STK callback (`MPESA_WEBHOOK_TOKEN` if set)
+- `POST /mpesa/c2b/validation` / `POST /mpesa/c2b/confirmation` - C2B (`MPESA_WEBHOOK_TOKEN` if set)
+- `POST /mpesa/webhook` - simple JSON webhook (`MPESA_WEBHOOK_TOKEN` if set)
+- `GET /api/v1/loans?phone=2547XXXXXXXX` - list loans (includes `your_role`)
+- `GET /api/v1/loans/grouped?phone=...` - loans split by borrower/lender and pending acceptance
+- `GET /api/v1/loans/repayable?phone=...` - confirmed loans with balance > 0 (borrower)
+- `POST /api/v1/loans` - create loan
 - `GET /api/v1/loans/{loan_id}?phone=...` - loan details
-- `GET /api/v1/loans/{loan_id}/ledger?phone=...` - full loan ledger
+- `GET /api/v1/loans/{loan_id}/ledger?phone=...` - ledger
 - `POST /api/v1/loans/{loan_id}/repay` - record repayment
-- `GET /api/v1/dashboard/summary?phone=...` - user summary for dashboard
+- `GET /api/v1/dashboard/summary?phone=...` - dashboard totals
+- `GET /admin/*` - admin (`X-Admin-Token`)
+
+Interactive docs: `http://localhost:8000/docs`
 
 ## Demo Flow
 

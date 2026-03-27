@@ -2,6 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
 
 from app.config import settings
 from app.database import Base, engine
@@ -14,6 +15,7 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
@@ -21,7 +23,52 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Zowra Credit API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(
+    title="Zowra Credit API",
+    version="1.0.0",
+    lifespan=lifespan,
+    description=(
+        "Public: `GET /health`, `POST /ussd`, M-Pesa webhooks (with `MPESA_WEBHOOK_TOKEN`). "
+        "`/api/v1/*` and `POST /mpesa/stk-push` / `POST /mpesa/simulate` require `CLIENT_API_TOKEN` "
+        "when set (`X-Client-Token` or `Authorization: Bearer`). Admin routes use `X-Admin-Token`."
+    ),
+)
+
+
+def custom_openapi():
+    if app.openapi_schema:
+        return app.openapi_schema
+    openapi_schema = get_openapi(
+        title=app.title,
+        version=app.version,
+        routes=app.routes,
+        description=app.description,
+    )
+    schemes = openapi_schema.setdefault("components", {}).setdefault("securitySchemes", {})
+    schemes["ClientApiToken"] = {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Client-Token",
+        "description": "Same value as `CLIENT_API_TOKEN` in `.env` (frontend/mobile). Optional if unset.",
+    }
+    schemes["MpesaWebhookToken"] = {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Zowra-Webhook-Token",
+        "description": "Same as `MPESA_WEBHOOK_TOKEN` for M-Pesa callbacks.",
+    }
+    schemes["AdminToken"] = {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-Admin-Token",
+        "description": "Same as `ADMIN_API_TOKEN`.",
+    }
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+
+app.openapi = custom_openapi
+
 app.include_router(health.router)
 app.include_router(ussd.router)
 app.include_router(mpesa.router)

@@ -52,6 +52,41 @@ def list_loans_for_phone(db: Session, phone: str) -> list[Loan]:
     )
 
 
+def list_repayable_loans_for_borrower(db: Session, phone: str) -> list[Loan]:
+    """Confirmed loans with outstanding balance (borrower may repay)."""
+    normalized = normalize_phone(phone)
+    return (
+        db.query(Loan)
+        .filter(
+            Loan.borrower_phone == normalized,
+            Loan.status == "confirmed",
+            Loan.balance > 0,
+        )
+        .order_by(Loan.id.desc())
+        .all()
+    )
+
+
+def get_loans_grouped_for_phone(db: Session, phone: str) -> dict:
+    normalized = normalize_phone(phone)
+    loans = list_loans_for_phone(db, phone)
+    as_borrower = [l for l in loans if l.borrower_phone == normalized]
+    as_lender = [l for l in loans if l.lender_phone == normalized]
+    pending_borrow = [l for l in as_borrower if l.status == "pending"]
+    pending_lend = [l for l in as_lender if l.status == "pending"]
+    active_debt = [l for l in as_borrower if l.status in ("confirmed", "pending")]
+    owed_to_you = [l for l in as_lender if l.status in ("confirmed", "pending", "repaid")]
+    return {
+        "phone": normalized,
+        "as_borrower": as_borrower,
+        "as_lender": as_lender,
+        "pending_acceptance_as_borrower": pending_borrow,
+        "pending_acceptance_as_lender": pending_lend,
+        "active_as_borrower": active_debt,
+        "all_involving_you": loans,
+    }
+
+
 def get_loan_by_id_for_phone(db: Session, loan_id: int, phone: str) -> Optional[Loan]:
     normalized = normalize_phone(phone)
     return (

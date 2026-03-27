@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.dependencies import require_client_token
 from app.services.loan_service import confirm_loan_by_signature, repay_loan
 from app.services.mpesa_service import (
     DarajaRequestError,
@@ -156,7 +157,7 @@ async def stk_callback(request: Request, db: Session = Depends(get_db)) -> dict:
     )
 
 
-@router.post("/stk-push")
+@router.post("/stk-push", dependencies=[Depends(require_client_token)])
 async def trigger_stk_push(payload: dict) -> dict:
     phone = payload.get("phone")
     amount = parse_amount(payload.get("amount"))
@@ -194,7 +195,7 @@ async def trigger_stk_push(payload: dict) -> dict:
     return {"message": "STK push initiated", "data": response}
 
 
-@router.post("/simulate")
+@router.post("/simulate", dependencies=[Depends(require_client_token)])
 async def simulate_mpesa_payload(payload: dict, db: Session = Depends(get_db)) -> dict:
     phone = payload.get("phone")
     amount = parse_amount(payload.get("amount"))

@@ -10,10 +10,11 @@ Run from project root:
 python scripts/generate_secrets.py
 ```
 
-It prints only:
+It prints:
 
 - `ADMIN_API_TOKEN=...`
 - `MPESA_WEBHOOK_TOKEN=...`
+- `CLIENT_API_TOKEN=...` (same value in backend `.env` and frontend env; send as `X-Client-Token` on `/api/v1/*` and on `POST /mpesa/stk-push` / `POST /mpesa/simulate` when the backend has this variable set)
 
 ## 2) Fill required provider credentials in `.env`
 
@@ -36,6 +37,7 @@ Then paste the generated values:
 
 - `ADMIN_API_TOKEN`
 - `MPESA_WEBHOOK_TOKEN`
+- `CLIENT_API_TOKEN`
 
 ## 3) Where to add callback URLs
 
