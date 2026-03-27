@@ -1,11 +1,17 @@
 import base64
+import logging
 from datetime import datetime
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import requests
 
 from app.config import settings
 from app.utils.validators import normalize_phone, parse_amount
+
+if TYPE_CHECKING:
+    from app.models.loan import Loan
+
+logger = logging.getLogger(__name__)
 
 
 def build_callback_url() -> str:
@@ -78,6 +84,15 @@ def get_access_token() -> str:
     return response.json()["access_token"]
 
 
+class DarajaRequestError(Exception):
+    """Raised when Daraja returns a non-success response (body may be JSON or text)."""
+
+    def __init__(self, status_code: int, body: Any):
+        self.status_code = status_code
+        self.body = body
+        super().__init__(str(body))
+
+
 def stk_push(phone: str, amount: float, account_reference: str, transaction_desc: str) -> dict[str, Any]:
     timestamp = datetime.now().strftime("%Y%m%d%H%M%S")
     password_raw = f"{settings.mpesa_shortcode}{settings.mpesa_passkey}{timestamp}"
@@ -104,5 +119,29 @@ def stk_push(phone: str, amount: float, account_reference: str, transaction_desc
         headers=headers,
         timeout=30,
     )
-    response.raise_for_status()
-    return response.json()
+    if response.ok:
+        return response.json()
+    try:
+        body: Any = response.json()
+    except ValueError:
+        body = response.text[:2000]
+    # Daraja often returns HTTP 404 with errorMessage "Invalid Access Token" — the URL is fine;
+    # the token is rejected (wrong consumer key/secret, wrong app, or missing API product).
+    raise DarajaRequestError(response.status_code, body)
+
+
+def send_loan_acceptance_stk(loan: "Loan") -> dict[str, Any]:
+    """STK Push KES 1 to borrower so they enter M-Pesa PIN to accept recorded loan terms.
+
+    Uses ZOWRA-{id} (not LOAN-{id}) so Daraja callbacks route to signature confirmation,
+    not repayment mapping.
+    """
+    desc = f"Zowra L{loan.id} KES{int(loan.amount)}"
+    if len(desc) > 20:
+        desc = desc[:20]
+    return stk_push(
+        phone=loan.borrower_phone,
+        amount=1,
+        account_reference=f"ZOWRA-{loan.id}",
+        transaction_desc=desc,
+    )

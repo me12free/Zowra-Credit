@@ -12,6 +12,7 @@ from app.services.loan_service import (
     list_payments_for_loan,
     repay_loan,
 )
+from app.services.mpesa_service import DarajaRequestError, send_loan_acceptance_stk
 from app.utils.validators import parse_amount, validate_phone
 
 router = APIRouter(prefix="/api/v1", tags=["loans"])
@@ -49,7 +50,18 @@ def create_loan_record(payload: dict, db: Session = Depends(get_db)) -> dict:
     if amount is None:
         raise HTTPException(status_code=400, detail="Invalid amount")
     loan = create_loan(db, lender_phone=lender_phone, borrower_phone=borrower_phone, amount=amount)
-    return {"message": "loan created", "loan_id": loan.id, "status": loan.status}
+    stk_sent = False
+    try:
+        send_loan_acceptance_stk(loan)
+        stk_sent = True
+    except DarajaRequestError:
+        pass
+    return {
+        "message": "loan created; borrower must accept via M-Pesa STK (KES 1) before debt applies",
+        "loan_id": loan.id,
+        "status": loan.status,
+        "borrower_acceptance_stk_sent": stk_sent,
+    }
 
 
 @router.get("/loans/{loan_id}")
@@ -110,6 +122,16 @@ def repay_loan_record(loan_id: int, payload: dict, db: Session = Depends(get_db)
         raise HTTPException(status_code=400, detail="Invalid phone")
     if amount is None:
         raise HTTPException(status_code=400, detail="Invalid amount")
+    existing = get_loan_by_id_for_phone(db, loan_id=loan_id, phone=phone)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Loan not found")
+    if existing.status == "pending":
+        raise HTTPException(
+            status_code=400,
+            detail="Loan not yet accepted by borrower; repayment is blocked until M-Pesa confirmation (KES 1).",
+        )
+    if existing.status == "repaid":
+        raise HTTPException(status_code=400, detail="Loan already repaid")
     updated = repay_loan(db, loan_id=loan_id, payer_phone=phone, amount=amount, mpesa_ref=ref)
     if not updated:
         raise HTTPException(status_code=404, detail="Loan not found")

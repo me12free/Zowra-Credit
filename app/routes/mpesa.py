@@ -7,13 +7,14 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.services.loan_service import confirm_loan_by_signature, repay_loan
 from app.services.mpesa_service import (
+    DarajaRequestError,
     extract_c2b_fields,
     extract_stk_callback_fields,
     extract_webhook_fields,
     stk_push,
 )
 from app.utils.security import has_required_json_fields, is_safe_content_type, is_valid_webhook_token
-from app.utils.validators import parse_account_reference, parse_amount, validate_phone
+from app.utils.validators import parse_account_reference, parse_amount, parse_zowra_acceptance_reference, validate_phone
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/mpesa", tags=["mpesa"])
@@ -33,6 +34,21 @@ def _process_payment_from_payload(
         raise HTTPException(status_code=400, detail="Invalid amount")
     if not ref:
         raise HTTPException(status_code=400, detail="Missing transaction reference")
+
+    accept_loan_id = parse_zowra_acceptance_reference(account_ref)
+    if accept_loan_id is not None:
+        updated = confirm_loan_by_signature(
+            db,
+            borrower_phone=phone,
+            amount=amount,
+            mpesa_ref=ref,
+            loan_id=accept_loan_id,
+        )
+        if not updated:
+            logger.warning("No pending loan for accept ref=%s phone=%s", account_ref, phone)
+            return {"ResultCode": 1, "ResultDesc": "No pending loan for acceptance"}
+        logger.info("Loan signature confirmed loan_id=%s ref=%s", updated.id, ref)
+        return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
     loan_id = parse_account_reference(account_ref)
 
@@ -155,12 +171,26 @@ async def trigger_stk_push(payload: dict) -> dict:
     if not account_reference:
         account_reference = f"LOAN-{loan_id}" if isinstance(loan_id, int) else "ZOWRA-CREDIT"
 
-    response = stk_push(
-        phone=phone,
-        amount=amount,
-        account_reference=account_reference,
-        transaction_desc=transaction_desc,
-    )
+    try:
+        response = stk_push(
+            phone=phone,
+            amount=amount,
+            account_reference=account_reference,
+            transaction_desc=transaction_desc,
+        )
+    except DarajaRequestError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "message": "Daraja STK Push failed",
+                "upstream_status": exc.status_code,
+                "upstream": exc.body,
+                "hint": (
+                    "If upstream shows Invalid Access Token, verify MPESA_CONSUMER_KEY/SECRET "
+                    "match your sandbox app and that the Lipa na M-Pesa Sandbox product is active."
+                ),
+            },
+        ) from exc
     return {"message": "STK push initiated", "data": response}
 
 
@@ -192,7 +222,16 @@ async def simulate_mpesa_payload(payload: dict, db: Session = Depends(get_db)) -
             "ref": ref,
         }
 
-    updated = confirm_loan_by_signature(db, borrower_phone=phone, amount=amount, mpesa_ref=ref)
+    sig_loan_id = payload.get("loan_id")
+    if sig_loan_id is not None and not isinstance(sig_loan_id, int):
+        raise HTTPException(status_code=400, detail="loan_id must be an integer when provided")
+    updated = confirm_loan_by_signature(
+        db,
+        borrower_phone=phone,
+        amount=amount,
+        mpesa_ref=ref,
+        loan_id=sig_loan_id,
+    )
     if not updated:
         raise HTTPException(status_code=404, detail="No pending loan found")
     return {

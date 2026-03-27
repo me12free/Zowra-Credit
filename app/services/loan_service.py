@@ -25,6 +25,7 @@ def create_loan(db: Session, lender_phone: str, borrower_phone: str, amount: flo
     lender = get_or_create_user(db, lender_phone, "lender")
     borrower = get_or_create_user(db, borrower_phone, "borrower")
 
+    # Pending = proposal only: no principal is owed until the borrower accepts (KES 1 STK / signature).
     loan = Loan(
         lender_id=lender.id,
         borrower_id=borrower.id,
@@ -32,7 +33,7 @@ def create_loan(db: Session, lender_phone: str, borrower_phone: str, amount: flo
         borrower_phone=borrower.phone,
         amount=float(amount),
         amount_repaid=0.0,
-        balance=float(amount),
+        balance=0.0,
         status="pending",
     )
     db.add(loan)
@@ -108,14 +109,14 @@ def confirm_loan_by_signature(
     borrower_phone: str,
     amount: float,
     mpesa_ref: str,
+    loan_id: Optional[int] = None,
 ) -> Optional[Loan]:
     normalized = normalize_phone(borrower_phone)
-    loan = (
-        db.query(Loan)
-        .filter(Loan.borrower_phone == normalized, Loan.status == "pending")
-        .order_by(Loan.id.asc())
-        .first()
-    )
+    q = db.query(Loan).filter(Loan.borrower_phone == normalized, Loan.status == "pending")
+    if loan_id is not None:
+        loan = q.filter(Loan.id == loan_id).first()
+    else:
+        loan = q.order_by(Loan.id.asc()).first()
     if not loan:
         return None
 
@@ -139,6 +140,10 @@ def repay_loan(
     loan = get_loan_by_id_for_phone(db, loan_id, payer_phone)
     if not loan:
         return None
+    if loan.status == "pending":
+        return None
+    if loan.status == "repaid":
+        return None
     return apply_payment(
         db=db,
         loan=loan,
@@ -155,14 +160,15 @@ def list_payments_for_loan(db: Session, loan_id: int) -> list[Payment]:
 
 def get_user_dashboard_summary(db: Session, phone: str) -> dict:
     normalized = normalize_phone(phone)
+    # Principal counts as lent/borrowed only after borrower accepts (confirmed or repaid).
     lent_total = (
         db.query(func.coalesce(func.sum(Loan.amount), 0.0))
-        .filter(Loan.lender_phone == normalized)
+        .filter(Loan.lender_phone == normalized, Loan.status.in_(["confirmed", "repaid"]))
         .scalar()
     )
     borrowed_total = (
         db.query(func.coalesce(func.sum(Loan.amount), 0.0))
-        .filter(Loan.borrower_phone == normalized)
+        .filter(Loan.borrower_phone == normalized, Loan.status.in_(["confirmed", "repaid"]))
         .scalar()
     )
     repaid_total = (
@@ -178,12 +184,24 @@ def get_user_dashboard_summary(db: Session, phone: str) -> dict:
         )
         .scalar()
     )
+    pending_as_borrower = (
+        db.query(func.count(Loan.id))
+        .filter(Loan.borrower_phone == normalized, Loan.status == "pending")
+        .scalar()
+    )
+    pending_as_lender = (
+        db.query(func.count(Loan.id))
+        .filter(Loan.lender_phone == normalized, Loan.status == "pending")
+        .scalar()
+    )
     return {
         "phone": normalized,
         "lent_total": float(lent_total or 0.0),
         "borrowed_total": float(borrowed_total or 0.0),
         "repaid_total": float(repaid_total or 0.0),
         "open_loans": int(open_loans or 0),
+        "pending_acceptance_as_borrower": int(pending_as_borrower or 0),
+        "pending_acceptance_as_lender": int(pending_as_lender or 0),
     }
 
 

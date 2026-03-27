@@ -37,3 +37,14 @@ def parse_account_reference(account_ref: str) -> Optional[int]:
     if not match:
         return None
     return int(match.group(1))
+
+
+def parse_zowra_acceptance_reference(account_ref: str) -> Optional[int]:
+    """STK/C2B account ref ZOWRA-{id} — borrower acceptance of proposed loan (KES 1)."""
+    if not account_ref:
+        return None
+    cleaned = account_ref.strip().upper()
+    match = re.fullmatch(r"ZOWRA-(\d+)", cleaned)
+    if not match:
+        return None
+    return int(match.group(1))
