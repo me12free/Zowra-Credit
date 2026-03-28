@@ -92,7 +92,7 @@ def list_loans_for_phone(db: Session, phone: str) -> list[Loan]:
     return (
         db.query(Loan)
         .filter(or_(Loan.lender_phone == normalized, Loan.borrower_phone == normalized))
-        .order_by(Loan.id.desc())
+        .order_by(Loan.created_at.desc(), Loan.id.desc())
         .all()
     )
 
@@ -107,7 +107,7 @@ def list_repayable_loans_for_borrower(db: Session, phone: str) -> list[Loan]:
             Loan.status == "confirmed",
             Loan.balance > 0,
         )
-        .order_by(Loan.id.desc())
+        .order_by(Loan.created_at.desc(), Loan.id.desc())
         .all()
     )
 

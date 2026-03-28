@@ -100,6 +100,28 @@ Optional hardening: callback amount must match **`CONSENT_FEE_KES`** (within a f
 | Wrong amount on success callback | Reject activation if amount ≠ configured consent charge (anti-tamper). |
 | Repayment | Separate flow (`LOAN-{id}` / repay APIs); reduces `balance`. |
 
-## 9. M-Pesa prompt disclaimer
+## 9. What the borrower actually sees on the M-Pesa STK screen (important)
 
-The **in-app STK screen** cannot show a full contract. Borrowers see the **consent amount** and your Lipa na M-Pesa business name. **Full offer details** are pushed through USSD text (short), API/portal (`borrower_offer_summary`), and server logs. Add SMS or portal T&Cs in a later iteration if required for compliance.
+**This is controlled by Safaricom, not by our app text.** Lipa na M-Pesa STK Push only sends:
+
+| Field | Typical effect on the phone |
+|-------|----------------------------|
+| **Amount** | Shown (e.g. Ksh 1). |
+| **Business / Paybill name** | The name **registered for your shortcode** on Safaricom (sandbox often shows **“Daraja-Sandbox”** or similar — **not** “Zowra” unless your production till/Paybill is branded that way). |
+| **Account reference** | Shown (we send **`ZOWRA-{loan_id}`** so the payment can be matched). |
+| **`TransactionDesc`** | Very short (we send e.g. `Zowra L28`); **many handsets do not show it as a full sentence** in the main prompt. |
+
+So the prompt often looks like: *“Pay Ksh X to [sandbox business name] Account **ZOWRA-28**”* — **not** the long USSD line with principal, rate, and “fee seals agreement.”
+
+**Where the full offer text appears today**
+
+- **USSD `END` message** right after create (summary + note that the phone STK is M-Pesa format only).
+- **API** `borrower_offer_summary` on loan create.
+- **Server logs** (`Offer L…` line).
+- **Member portal / future SMS** for compliance-grade disclosure.
+
+**Production:** Register a **real Lipa na M-Pesa shortcode/till** with the **business name** you want customers to see; the STK line will still not be a free-form paragraph — that is a **platform limitation**.
+
+## 10. Loan list ordering (“My loans”)
+
+Lists use **`created_at` descending, then `id` descending** — newest offer first. That matches “latest at the top” as long as `created_at` is set (it is on all new rows).

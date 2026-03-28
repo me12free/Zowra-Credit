@@ -52,5 +52,6 @@ def ussd_loan_created_end_message(loan: "Loan", *, consent_fee_kes: float) -> st
     fee = int(round(consent_fee_kes)) if consent_fee_kes >= 1 else consent_fee_kes
     return (
         f"END Sent. Borrower STK KES{fee}: {lm} lends KES{loan.amount:.0f} @ {ir:.0f}%/{pd}d. "
-        f"Fee seals deal only. PIN=accept."
+        f"Fee seals deal only. PIN=accept. "
+        f"Phone STK shows Paybill name+amt+ZOWRA-{loan.id} (M-Pesa UI, not our full text)."
     )

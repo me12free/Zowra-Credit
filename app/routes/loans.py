@@ -1,6 +1,7 @@
 import logging
 from uuid import uuid4
 
+import requests
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -149,6 +150,8 @@ def create_loan_record(payload: dict, db: Session = Depends(get_db)) -> dict:
             exc.status_code,
             exc.body,
         )
+    except requests.RequestException as exc:
+        logger.warning("Acceptance STK failed after loan create (network/upstream): %s", exc)
     fee = consent_stk_charge_shillings(settings.consent_fee_kes)
     return {
         "message": (
