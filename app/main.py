@@ -1,11 +1,14 @@
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.utils import get_openapi
 
 from app.config import settings
 from app.database import Base, engine
+from app.db_migrate import run_migrations
 from app.models import loan, payment, user  # noqa: F401
 from app.routes import admin, health, loans, mpesa, ussd
 from app.services import mpesa_service
@@ -20,6 +23,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
+    run_migrations(engine)
     logger.info("Database initialized successfully.")
     mpesa_service.warn_if_passkey_invalid()
     yield
@@ -33,7 +37,8 @@ app = FastAPI(
         "Public: `GET /health`, `POST /ussd`, Daraja `POST /mpesa/stk/callback` / C2B (no custom token). "
         "`POST /mpesa/webhook` uses `MPESA_WEBHOOK_TOKEN` when set. "
         "`/api/v1/*` and `POST /mpesa/stk-push` / `POST /mpesa/simulate` require `CLIENT_API_TOKEN` "
-        "when set (`X-Client-Token` or `Authorization: Bearer`). Admin routes use `X-Admin-Token`."
+        "when set (`X-Client-Token` or `Authorization: Bearer`). Admin routes use `X-Admin-Token`. "
+        "Web portal: `GET /portal/` (static) when `static/` is present."
     ),
 )
 
@@ -77,3 +82,7 @@ app.include_router(ussd.router)
 app.include_router(mpesa.router)
 app.include_router(loans.router)
 app.include_router(admin.router)
+
+_static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
+if os.path.isdir(_static_dir):
+    app.mount("/portal", StaticFiles(directory=_static_dir, html=True), name="portal")

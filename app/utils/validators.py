@@ -39,6 +39,36 @@ def parse_account_reference(account_ref: str) -> Optional[int]:
     return int(match.group(1))
 
 
+def parse_interest_percent(value) -> Optional[float]:
+    """Flat interest % on principal (0–100). None if invalid. Allows 0."""
+    if value is None:
+        return 0.0
+    if isinstance(value, str) and not value.strip():
+        return 0.0
+    try:
+        parsed = float(str(value).strip())
+    except (ValueError, TypeError):
+        return None
+    if parsed < 0 or parsed > 100:
+        return None
+    return round(parsed, 2)
+
+
+def parse_repayment_period_days(value, *, min_days: int, max_days: int) -> Optional[int]:
+    """Whole days between min_days and max_days inclusive."""
+    if value is None:
+        return None
+    if isinstance(value, str) and not value.strip():
+        return None
+    try:
+        d = int(float(str(value).strip()))
+    except (ValueError, TypeError):
+        return None
+    if d < min_days or d > max_days:
+        return None
+    return d
+
+
 def parse_zowra_acceptance_reference(account_ref: str) -> Optional[int]:
     """STK/C2B account ref ZOWRA-{id} — borrower acceptance of proposed loan (KES 1)."""
     if not account_ref:

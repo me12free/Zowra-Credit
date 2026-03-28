@@ -6,3 +6,5 @@ python-dotenv
 requests
 pydantic
 python-multipart
+pytest
+httpx

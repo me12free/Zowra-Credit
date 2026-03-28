@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zowra Credit — Portal</title>
+  <style>
+    :root { font-family: system-ui, sans-serif; max-width: 42rem; margin: 1rem auto; padding: 0 0.75rem; }
+    label { display: block; margin-top: 0.75rem; font-weight: 600; }
+    input { width: 100%; padding: 0.5rem; box-sizing: border-box; margin-top: 0.25rem; }
+    button { margin-top: 1rem; padding: 0.5rem 1rem; cursor: pointer; }
+    pre, .card { background: #f4f4f5; padding: 0.75rem; border-radius: 6px; overflow: auto; font-size: 0.9rem; }
+    .muted { color: #52525b; font-size: 0.85rem; }
+    h1 { font-size: 1.25rem; }
+  </style>
+</head>
+<body>
+  <h1>Zowra Credit</h1>
+  <p class="muted">Read-only view of your loans (same data as USSD). Use your registered phone and API token.</p>
+
+  <label>Phone (2547&hellip;)</label>
+  <input id="phone" type="text" placeholder="2547XXXXXXXX" autocomplete="tel" />
+
+  <label>Client token (<code>X-Client-Token</code>)</label>
+  <input id="token" type="password" placeholder="CLIENT_API_TOKEN" autocomplete="off" />
+
+  <button type="button" id="load">Load my summary &amp; loans</button>
+
+  <section id="out" style="margin-top:1.5rem;"></section>
+
+  <script>
+    const api = () => window.location.origin;
+
+    async function fetchJson(path, headers) {
+      const r = await fetch(api() + path, { headers });
+      const text = await r.text();
+      let data;
+      try { data = JSON.parse(text); } catch { data = { raw: text }; }
+      if (!r.ok) throw new Error(data.detail || r.status + " " + text);
+      return data;
+    }
+
+    document.getElementById("load").onclick = async () => {
+      const phone = document.getElementById("phone").value.trim();
+      const token = document.getElementById("token").value.trim();
+      const out = document.getElementById("out");
+      out.innerHTML = "<p>Loading…</p>";
+      if (!phone) { out.innerHTML = "<p>Enter phone.</p>"; return; }
+      const h = { "Accept": "application/json" };
+      if (token) { h["X-Client-Token"] = token; }
+      try {
+        const dash = await fetchJson("/api/v1/dashboard/summary?phone=" + encodeURIComponent(phone), h);
+        const grouped = await fetchJson("/api/v1/loans/grouped?phone=" + encodeURIComponent(phone), h);
+        out.innerHTML =
+          "<h2>Summary</h2><pre>" + JSON.stringify(dash, null, 2) + "</pre>" +
+          "<h2>Loans</h2><pre>" + JSON.stringify(grouped, null, 2) + "</pre>" +
+          "<p class=\"muted\">Repayment account refs are only shown on M-Pesa prompts, not here.</p>";
+      } catch (e) {
+        out.innerHTML = "<p style=\"color:#b91c1c\">" + e.message + "</p>";
+      }
+    };
+  </script>
+</body>
+</html>

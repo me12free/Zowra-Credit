@@ -4,8 +4,11 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.services.loan_acceptance_copy import consent_stk_charge_shillings, consent_stk_log_line
 from app.database import get_db
 from app.dependencies import require_client_token
+from app.loan_metrics import loan_lifecycle_metrics
 from app.services.loan_service import (
     create_loan,
     get_loan_by_id_for_phone,
@@ -17,7 +20,13 @@ from app.services.loan_service import (
     repay_loan,
 )
 from app.services.mpesa_service import DarajaRequestError, send_loan_acceptance_stk
-from app.utils.validators import normalize_phone, parse_amount, validate_phone
+from app.utils.validators import (
+    normalize_phone,
+    parse_amount,
+    parse_interest_percent,
+    parse_repayment_period_days,
+    validate_phone,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -31,18 +40,27 @@ router = APIRouter(
 def _loan_row_for_phone(loan, phone: str) -> dict:
     n = normalize_phone(phone)
     role = "borrower" if loan.borrower_phone == n else "lender"
+    ir = float(getattr(loan, "interest_rate_percent", 0) or 0)
+    tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
+    md = loan.maturity_date
     return {
         "id": loan.id,
         "lender_phone": loan.lender_phone,
         "borrower_phone": loan.borrower_phone,
+        "principal": loan.amount,
+        "interest_rate_percent": ir,
+        "total_repayable": tr,
         "amount": loan.amount,
         "amount_repaid": loan.amount_repaid,
         "balance": loan.balance,
         "status": loan.status,
+        "repayment_period_days": int(getattr(loan, "repayment_period_days", 0) or 0),
+        "maturity_date": md.isoformat() if md else None,
         "created_at": loan.created_at,
         "confirmed_at": loan.confirmed_at,
         "repaid_at": loan.repaid_at,
         "your_role": role,
+        "metrics": loan_lifecycle_metrics(loan),
     }
 
 
@@ -87,13 +105,39 @@ def create_loan_record(payload: dict, db: Session = Depends(get_db)) -> dict:
     lender_phone = payload.get("lender_phone")
     borrower_phone = payload.get("borrower_phone")
     amount = parse_amount(payload.get("amount"))
+    ir = parse_interest_percent(payload.get("interest_rate_percent", 0))
+    rp_raw = payload.get("repayment_period_days")
+    rp = None
+    if rp_raw is not None and str(rp_raw).strip() != "":
+        rp = parse_repayment_period_days(
+            rp_raw,
+            min_days=settings.min_repayment_period_days,
+            max_days=settings.max_repayment_period_days,
+        )
+        if rp is None:
+            raise HTTPException(
+                status_code=400,
+                detail=(
+                    f"repayment_period_days must be between "
+                    f"{settings.min_repayment_period_days} and {settings.max_repayment_period_days}"
+                ),
+            )
     if not lender_phone or not validate_phone(lender_phone):
         raise HTTPException(status_code=400, detail="Invalid lender_phone")
     if not borrower_phone or not validate_phone(borrower_phone):
         raise HTTPException(status_code=400, detail="Invalid borrower_phone")
     if amount is None:
         raise HTTPException(status_code=400, detail="Invalid amount")
-    loan = create_loan(db, lender_phone=lender_phone, borrower_phone=borrower_phone, amount=amount)
+    if ir is None:
+        raise HTTPException(status_code=400, detail="Invalid interest_rate_percent (0-100)")
+    loan = create_loan(
+        db,
+        lender_phone=lender_phone,
+        borrower_phone=borrower_phone,
+        amount=amount,
+        interest_rate_percent=ir,
+        repayment_period_days=rp,
+    )
     stk_sent = False
     try:
         send_loan_acceptance_stk(loan)
@@ -105,10 +149,16 @@ def create_loan_record(payload: dict, db: Session = Depends(get_db)) -> dict:
             exc.status_code,
             exc.body,
         )
+    fee = consent_stk_charge_shillings(settings.consent_fee_kes)
     return {
-        "message": "loan created; borrower must accept via M-Pesa STK (KES 1) before debt applies",
+        "message": (
+            f"Loan offer created (pending). Borrower must complete consent STK KES {fee} "
+            "(seals agreement only; not a repayment). Debt applies after successful PIN."
+        ),
         "loan_id": loan.id,
         "status": loan.status,
+        "consent_fee_kes_charged": fee,
+        "borrower_offer_summary": consent_stk_log_line(loan, consent_fee_kes=settings.consent_fee_kes),
         "borrower_acceptance_stk_sent": stk_sent,
     }
 
@@ -131,20 +181,30 @@ def get_loan_ledger(loan_id: int, phone: str, db: Session = Depends(get_db)) -> 
     if not loan:
         raise HTTPException(status_code=404, detail="Loan not found")
     payments = list_payments_for_loan(db, loan_id=loan.id)
+
+    def _mask_ref(ref: str) -> str:
+        s = (ref or "").strip()
+        if len(s) <= 4:
+            return "****"
+        return f"****{s[-4:]}"
+
     return {
-        "loan_id": loan.id,
         "status": loan.status,
-        "amount": loan.amount,
+        "principal": loan.amount,
+        "interest_rate_percent": float(getattr(loan, "interest_rate_percent", 0) or 0),
+        "total_repayable": float(getattr(loan, "total_repayable", loan.amount) or loan.amount),
+        "repayment_period_days": int(getattr(loan, "repayment_period_days", 0) or 0),
+        "maturity_date": loan.maturity_date.isoformat() if loan.maturity_date else None,
         "amount_repaid": loan.amount_repaid,
         "balance": loan.balance,
+        "metrics": loan_lifecycle_metrics(loan),
         "payments": [
             {
-                "id": payment.id,
                 "amount": payment.amount,
                 "payment_type": payment.payment_type,
-                "mpesa_ref": payment.mpesa_ref,
+                "mpesa_ref_masked": _mask_ref(payment.mpesa_ref),
                 "payer_phone": payment.payer_phone,
-                "created_at": payment.created_at,
+                "created_at": payment.created_at.isoformat() if payment.created_at else None,
             }
             for payment in payments
         ],

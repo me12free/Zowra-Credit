@@ -1,37 +1,82 @@
-from datetime import datetime, timezone
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.config import settings
+from app.services.loan_acceptance_copy import consent_stk_charge_shillings
 from app.models.loan import Loan
 from app.models.payment import Payment
 from app.models.user import User
 from app.utils.validators import normalize_phone
 
+logger = logging.getLogger(__name__)
+
+
+def clamp_interest_rate_percent(ir: float) -> float:
+    return max(0.0, min(float(ir), float(settings.max_interest_rate_percent)))
+
+
+def clamp_repayment_period_days(d: int) -> int:
+    lo, hi = settings.min_repayment_period_days, settings.max_repayment_period_days
+    return max(lo, min(int(d), hi))
+
+
+def compute_total_repayable(principal: float, interest_rate_percent: float) -> float:
+    """One-time flat interest on principal: total = principal * (1 + rate/100)."""
+    p = max(0.0, float(principal))
+    r = clamp_interest_rate_percent(interest_rate_percent)
+    return round(p * (1.0 + r / 100.0), 2)
+
 
 def get_or_create_user(db: Session, phone: str, role: str) -> User:
+    """Idempotent per phone; handles concurrent creates with a savepoint (ACID)."""
     normalized = normalize_phone(phone)
     existing = db.query(User).filter(User.phone == normalized).first()
     if existing:
         return existing
     user = User(phone=normalized, role=role)
     db.add(user)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.flush()
+    except IntegrityError:
+        found = db.query(User).filter(User.phone == normalized).one()
+        return found
     return user
 
 
-def create_loan(db: Session, lender_phone: str, borrower_phone: str, amount: float) -> Loan:
+def create_loan(
+    db: Session,
+    lender_phone: str,
+    borrower_phone: str,
+    amount: float,
+    interest_rate_percent: float = 0.0,
+    repayment_period_days: Optional[int] = None,
+) -> Loan:
     lender = get_or_create_user(db, lender_phone, "lender")
     borrower = get_or_create_user(db, borrower_phone, "borrower")
 
-    # Pending = proposal only: no principal is owed until the borrower accepts (KES 1 STK / signature).
+    ir = clamp_interest_rate_percent(float(interest_rate_percent))
+    if repayment_period_days is None:
+        rp = clamp_repayment_period_days(settings.default_repayment_period_days)
+    else:
+        rp = clamp_repayment_period_days(int(repayment_period_days))
+    tr = compute_total_repayable(amount, ir)
+
+    # Pending: balance 0 until borrower accepts (KES 1 STK). total_repayable fixed at offer time.
     loan = Loan(
         lender_id=lender.id,
         borrower_id=borrower.id,
         lender_phone=lender.phone,
         borrower_phone=borrower.phone,
         amount=float(amount),
+        interest_rate_percent=ir,
+        total_repayable=tr,
+        repayment_period_days=rp,
         amount_repaid=0.0,
         balance=0.0,
         status="pending",
@@ -121,18 +166,41 @@ def apply_payment(
     )
     db.add(payment)
 
-    loan.amount_repaid = float(loan.amount_repaid) + amount
-    loan.balance = max(float(loan.amount) - float(loan.amount_repaid), 0.0)
+    obligation = float(loan.total_repayable)
+    now = datetime.now(timezone.utc)
 
-    if loan.status == "pending" and payment_type == "signature":
+    # Borrower acceptance STK (e.g. KES 1) is a consent token, not an installment toward principal+interest.
+    # If we credited it as repayment, tiny loans (total_repayable <= 1) would flip to "repaid" on accept.
+    if payment_type == "signature":
+        if loan.status != "pending":
+            db.commit()
+            db.refresh(loan)
+            return loan
         loan.status = "confirmed"
-        loan.confirmed_at = datetime.now(timezone.utc)
-    elif loan.balance <= 0:
+        loan.confirmed_at = now
+        loan.amount_repaid = round(float(loan.amount_repaid), 2)
+        loan.balance = max(round(obligation - float(loan.amount_repaid), 2), 0.0)
+        pd = clamp_repayment_period_days(
+            int(getattr(loan, "repayment_period_days", settings.default_repayment_period_days) or settings.default_repayment_period_days)
+        )
+        loan.maturity_date = loan.confirmed_at + timedelta(days=pd)
+        db.commit()
+        db.refresh(loan)
+        return loan
+
+    loan.amount_repaid = round(float(loan.amount_repaid) + amount, 2)
+    loan.balance = max(round(obligation - float(loan.amount_repaid), 2), 0.0)
+
+    if loan.balance <= 0:
         loan.status = "repaid"
-        loan.repaid_at = datetime.now(timezone.utc)
+        loan.repaid_at = now
     elif loan.status == "pending":
         loan.status = "confirmed"
-        loan.confirmed_at = datetime.now(timezone.utc)
+        loan.confirmed_at = now
+        pd = clamp_repayment_period_days(
+            int(getattr(loan, "repayment_period_days", settings.default_repayment_period_days) or settings.default_repayment_period_days)
+        )
+        loan.maturity_date = loan.confirmed_at + timedelta(days=pd)
 
     db.commit()
     db.refresh(loan)
@@ -146,6 +214,14 @@ def confirm_loan_by_signature(
     mpesa_ref: str,
     loan_id: Optional[int] = None,
 ) -> Optional[Loan]:
+    expected = float(consent_stk_charge_shillings(settings.consent_fee_kes))
+    if abs(float(amount) - expected) > 0.05:
+        logger.warning(
+            "Reject loan signature: STK amount %s does not match CONSENT_FEE_KES %s",
+            amount,
+            expected,
+        )
+        return None
     normalized = normalize_phone(borrower_phone)
     q = db.query(Loan).filter(Loan.borrower_phone == normalized, Loan.status == "pending")
     if loan_id is not None:
@@ -230,11 +306,42 @@ def get_user_dashboard_summary(db: Session, phone: str) -> dict:
         .filter(Loan.lender_phone == normalized, Loan.status == "pending")
         .scalar()
     )
+    outstanding_borrower = (
+        db.query(func.coalesce(func.sum(Loan.balance), 0.0))
+        .filter(
+            Loan.borrower_phone == normalized,
+            Loan.status == "confirmed",
+            Loan.balance > 0,
+        )
+        .scalar()
+    )
+
+    now = datetime.now(timezone.utc)
+    overdue_borrower = (
+        db.query(func.count(Loan.id))
+        .filter(
+            Loan.borrower_phone == normalized,
+            Loan.status == "confirmed",
+            Loan.balance > 0,
+            Loan.maturity_date.isnot(None),
+            Loan.maturity_date < now,
+        )
+        .scalar()
+    )
+
     return {
         "phone": normalized,
         "lent_total": float(lent_total or 0.0),
         "borrowed_total": float(borrowed_total or 0.0),
         "repaid_total": float(repaid_total or 0.0),
+        "outstanding_as_borrower": float(outstanding_borrower or 0.0),
+        "overdue_loans_as_borrower": int(overdue_borrower or 0),
+        "limits": {
+            "max_interest_rate_percent": float(settings.max_interest_rate_percent),
+            "min_repayment_period_days": int(settings.min_repayment_period_days),
+            "max_repayment_period_days": int(settings.max_repayment_period_days),
+            "default_repayment_period_days": int(settings.default_repayment_period_days),
+        },
         "open_loans": int(open_loans or 0),
         "pending_acceptance_as_borrower": int(pending_as_borrower or 0),
         "pending_acceptance_as_lender": int(pending_as_lender or 0),

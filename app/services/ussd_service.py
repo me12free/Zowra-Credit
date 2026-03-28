@@ -1,17 +1,59 @@
 import logging
 from typing import Tuple
 
+from app.config import settings
+from app.services.loan_acceptance_copy import ussd_loan_created_end_message
 from app.services.loan_service import (
     create_loan,
     list_loans_for_phone,
     list_repayable_loans_for_borrower,
 )
-from app.utils.validators import normalize_phone, parse_amount, validate_phone
+from app.utils.validators import (
+    normalize_phone,
+    parse_amount,
+    parse_interest_percent,
+    parse_repayment_period_days,
+    validate_phone,
+)
 
 logger = logging.getLogger(__name__)
 
 # Africa's Talking USSD body is often limited (~182 chars); keep menus short.
-MAX_LOANS_SHOWN = 3
+MY_LOANS_PAGE_SIZE = 3
+# Repay shortcut menu: same page size; use "More" if extended later.
+MAX_LOANS_SHOWN = MY_LOANS_PAGE_SIZE
+
+
+def _parse_my_loans_prefix(parts: list[str]) -> tuple[int, list[str]]:
+    """
+    Path starts with 2. Each '4' advances one page (see More). Remainder is loan pick + actions.
+    Example: 2*4*4*1 → page 2 (offset 6), first loan on that page.
+    """
+    if not parts or parts[0] != "2":
+        return 0, parts[1:] if parts else []
+    i = 1
+    offset = 0
+    while i < len(parts) and parts[i] == "4":
+        offset += MY_LOANS_PAGE_SIZE
+        i += 1
+    return offset, parts[i:]
+
+
+def _render_my_loans_list(phone: str, all_loans: list, offset: int) -> str:
+    """Latest loans first (caller order). Shows one page + optional More."""
+    total = len(all_loans)
+    page = all_loans[offset : offset + MY_LOANS_PAGE_SIZE]
+    if not page:
+        return "END No more loans."
+    n = len(page)
+    hi = offset + n
+    lines = [f"CON My loans {offset + 1}-{hi}/{total}"]
+    for i, loan in enumerate(page, start=1):
+        lines.append(_one_line_summary(loan, phone, i))
+    if hi < total:
+        lines.append(f"{n + 1}. More")
+    lines.append("0 Main menu")
+    return "\n".join(lines)
 
 
 def _role_label(loan, phone: str) -> str:
@@ -44,7 +86,9 @@ def _one_line_summary(loan, phone: str, idx: int) -> str:
     n = normalize_phone(phone)
     role = "Borrow" if loan.borrower_phone == n else "Lend"
     st = _status_short(loan, phone)
-    return f"{idx}. {role} KES{loan.amount:.0f} | {st}"
+    ir = float(getattr(loan, "interest_rate_percent", 0) or 0)
+    extra = f" +{ir:.0f}%" if ir > 0 else ""
+    return f"{idx}. {role} KES{loan.amount:.0f}{extra} | {st}"
 
 
 def _detail_status_line(loan, phone: str) -> str:
@@ -54,6 +98,10 @@ def _detail_status_line(loan, phone: str) -> str:
         return "Settled - paid in full"
     if loan.status == "pending":
         if loan.borrower_phone == n:
+            ir = float(getattr(loan, "interest_rate_percent", 0) or 0)
+            if ir > 0:
+                tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
+                return f"STK KES 1 - total due KES {tr:.0f} (incl {ir:.0f}%)"
             return "STK KES 1 - accept to start"
         return "Waiting for borrower"
     if loan.borrower_phone == n and loan.balance > 0:
@@ -61,10 +109,6 @@ def _detail_status_line(loan, phone: str) -> str:
     if loan.borrower_phone == n:
         return "Nothing due"
     return "Borrower repaying" if loan.balance > 0 else "Paid to you"
-
-
-def _loans_for_menu(phone: str, db) -> list:
-    return list_loans_for_phone(db, phone)[:MAX_LOANS_SHOWN]
 
 
 def _loan_by_list_index(loans: list, idx: int):
@@ -160,97 +204,139 @@ def _flow_create_credit(phone: str, parts: list[str], db, stk_queue: list[int]) 
         borrower_norm = normalize_phone(borrower)
         if not validate_phone(borrower_norm):
             return "END Invalid borrower phone.", stk_queue
-        loan = create_loan(db, phone, borrower_norm, amount)
-        stk_queue.append(loan.id)
-        # Short END: long bodies break some AT simulators. STK is sent to borrower, not lender.
+        mx = int(settings.max_interest_rate_percent)
         return (
-            "END Loan created. Borrower gets M-Pesa STK (KES 1) to accept."
+            f"CON Int% max {mx}\n"
+            "0=none 0. Back"
         ), stk_queue
+    if len(parts) == 4:
+        if parts[3] == "0":
+            return "CON Amount (KES)\n0. Back", stk_queue
+        borrower = parts[1]
+        amount = parse_amount(parts[2])
+        ir = parse_interest_percent(parts[3])
+        if amount is None or amount <= 0:
+            return "END Invalid amount.", stk_queue
+        if ir is None:
+            return "END Interest 0-100 or 0.", stk_queue
+        borrower_norm = normalize_phone(borrower)
+        if not validate_phone(borrower_norm):
+            return "END Invalid borrower phone.", stk_queue
+        lo, hi = settings.min_repayment_period_days, settings.max_repayment_period_days
+        return (
+            f"CON Days {lo}-{hi}\n"
+            "0. Back"
+        ), stk_queue
+    if len(parts) == 5:
+        if parts[4] == "0":
+            mx = int(settings.max_interest_rate_percent)
+            return (
+                f"CON Int% max {mx}\n"
+                "0=none 0. Back"
+            ), stk_queue
+        borrower = parts[1]
+        amount = parse_amount(parts[2])
+        ir = parse_interest_percent(parts[3])
+        days = parse_repayment_period_days(
+            parts[4],
+            min_days=settings.min_repayment_period_days,
+            max_days=settings.max_repayment_period_days,
+        )
+        if amount is None or amount <= 0:
+            return "END Invalid amount.", stk_queue
+        if ir is None:
+            return "END Interest 0-100 or 0.", stk_queue
+        if days is None:
+            return "END Invalid days.", stk_queue
+        borrower_norm = normalize_phone(borrower)
+        if not validate_phone(borrower_norm):
+            return "END Invalid borrower phone.", stk_queue
+        loan = create_loan(
+            db,
+            phone,
+            borrower_norm,
+            amount,
+            interest_rate_percent=ir,
+            repayment_period_days=days,
+        )
+        stk_queue.append(loan.id)
+        return ussd_loan_created_end_message(loan, consent_fee_kes=settings.consent_fee_kes), stk_queue
     return "END Invalid input.", stk_queue
 
 
 def _flow_my_loans(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tuple[str, list[int]]:
-    loans = _loans_for_menu(phone, db)
+    all_loans = list_loans_for_phone(db, phone)
+    if not all_loans:
+        return "END No loans yet. Use option 1.", stk_queue
 
-    if len(parts) == 1:
-        if not loans:
-            return "END No loans yet. Use option 1.", stk_queue
-        lines = ["CON My loans | pick 1-3"]
-        for i, loan in enumerate(loans, start=1):
-            lines.append(_one_line_summary(loan, phone, i))
-        lines.append("0 Main menu")
-        return "\n".join(lines), stk_queue
+    offset, tail = _parse_my_loans_prefix(parts)
+    # Stale session: offset past end → show last page
+    if offset >= len(all_loans):
+        offset = max(0, ((len(all_loans) - 1) // MY_LOANS_PAGE_SIZE) * MY_LOANS_PAGE_SIZE)
 
-    if len(parts) == 2:
-        sel = parts[1]
-        if sel == "0":
-            return _main_menu(), stk_queue
-        if not sel.isdigit():
-            return "END Invalid choice.", stk_queue
-        idx = int(sel)
-        loan = _loan_by_list_index(loans, idx)
-        if not loan:
-            return "END Invalid loan number.", stk_queue
-        return _loan_detail_con(phone, loan, idx), stk_queue
+    if not tail:
+        return _render_my_loans_list(phone, all_loans, offset), stk_queue
 
-    # List after 2*idx*0 shows "0 Main menu"; next key is 2*idx*0*0 (AT appends *0).
-    if len(parts) == 4 and parts[2] == "0" and parts[3] == "0":
+    if tail[0] == "0" and len(tail) == 1:
         return _main_menu(), stk_queue
 
-    # len >= 3 : 2 * list_idx * ...
-    idx = int(parts[1]) if parts[1].isdigit() else -1
-    loan = _loan_by_list_index(loans, idx)
-    if not loan:
-        return "END Invalid loan.", stk_queue
+    # Deep back to main: …*0*0 (e.g. after Back twice)
+    if len(parts) >= 4 and parts[-2] == "0" and parts[-1] == "0":
+        return _main_menu(), stk_queue
 
-    if len(parts) == 3:
-        act = parts[2]
-        if act in ("0", "9"):
-            return _list_loans_con(phone, db), stk_queue
-        if act == "1":
-            return _my_loan_action1(phone, loan, idx, db, stk_queue)
+    if not tail[0].isdigit():
         return "END Invalid choice.", stk_queue
 
-    if len(parts) == 4:
-        # 2 * idx * 1 * sub
-        if parts[2] != "1":
+    page = all_loans[offset : offset + MY_LOANS_PAGE_SIZE]
+    n = len(page)
+    sel = int(tail[0])
+    more_key = n + 1 if offset + n < len(all_loans) else None
+
+    if more_key is not None and sel == more_key:
+        if len(tail) != 1:
             return "END Invalid.", stk_queue
-        sub = parts[3]
+        nxt = offset + MY_LOANS_PAGE_SIZE
+        if nxt >= len(all_loans):
+            return _render_my_loans_list(phone, all_loans, offset), stk_queue
+        return _render_my_loans_list(phone, all_loans, nxt), stk_queue
+
+    if sel < 1 or sel > n:
+        return "END Invalid loan number.", stk_queue
+
+    loan = all_loans[offset + sel - 1]
+    rest = tail[1:]
+
+    if not rest:
+        return _loan_detail_con(phone, loan, sel), stk_queue
+
+    act = rest[0]
+    if act in ("0", "9"):
+        return _render_my_loans_list(phone, all_loans, offset), stk_queue
+    if act == "1":
+        if len(rest) == 1:
+            return _my_loan_action1(phone, loan, sel, db, stk_queue)
+        sub = rest[1]
         if sub == "0":
-            return _loan_detail_con(phone, loan, idx), stk_queue
+            return _loan_detail_con(phone, loan, sel), stk_queue
         if sub == "1":
             return _repay_full_or_accept(phone, loan, stk_queue)
         if sub == "2":
+            if len(rest) >= 3:
+                amount = parse_amount(rest[2])
+                n = normalize_phone(phone)
+                if loan.borrower_phone != n or loan.status != "confirmed" or loan.balance <= 0:
+                    return "END Cannot repay.", stk_queue
+                if amount is None or amount <= 0 or amount > loan.balance + 0.01:
+                    return "END Invalid amount.", stk_queue
+                return _repay_instructions(loan.id, amount), stk_queue
             return (
                 "CON Partial pay\n"
                 f"Max KES {loan.balance:.2f}\n"
-                "Enter amount after *. Example: 2*1*1*2*100"
+                "Enter amount after * (last segment)."
             ), stk_queue
         return "END Invalid.", stk_queue
 
-    if len(parts) == 5:
-        if parts[2] != "1" or parts[3] != "2":
-            return "END Invalid.", stk_queue
-        amount = parse_amount(parts[4])
-        n = normalize_phone(phone)
-        if loan.borrower_phone != n or loan.status != "confirmed" or loan.balance <= 0:
-            return "END Cannot repay.", stk_queue
-        if amount is None or amount <= 0 or amount > loan.balance + 0.01:
-            return "END Invalid amount.", stk_queue
-        return _repay_instructions(loan.id, amount), stk_queue
-
     return "END Invalid flow.", stk_queue
-
-
-def _list_loans_con(phone: str, db) -> str:
-    loans = _loans_for_menu(phone, db)
-    if not loans:
-        return "END No loans."
-    lines = ["CON My loans | pick 1-3"]
-    for i, loan in enumerate(loans, start=1):
-        lines.append(_one_line_summary(loan, phone, i))
-    lines.append("0 Main menu")
-    return "\n".join(lines)
 
 
 def _loan_detail_con(phone: str, loan, idx: int) -> str:
@@ -258,9 +344,13 @@ def _loan_detail_con(phone: str, loan, idx: int) -> str:
     headline = _role_label(loan, phone)
     lines = [
         f"CON {headline}",
-        f"KES {loan.amount:.2f} | Bal KES {loan.balance:.2f}",
-        _detail_status_line(loan, phone),
+        f"Principal KES {loan.amount:.2f} | Bal KES {loan.balance:.2f}",
     ]
+    ir = float(getattr(loan, "interest_rate_percent", 0) or 0)
+    if ir > 0:
+        tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
+        lines.append(f"Total to repay KES {tr:.2f} ({ir:.0f}% on principal)")
+    lines.append(_detail_status_line(loan, phone))
     if loan.borrower_phone == n and loan.status == "pending":
         lines.append("1. Accept STK")
     elif loan.borrower_phone == n and loan.status == "confirmed" and loan.balance > 0:

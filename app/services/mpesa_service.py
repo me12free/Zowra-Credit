@@ -312,23 +312,28 @@ def stk_push(phone: str, amount: float, account_reference: str, transaction_desc
 
 
 def send_loan_acceptance_stk(loan: "Loan") -> dict[str, Any]:
-    """STK Push KES 1 to borrower so they enter M-Pesa PIN to accept recorded loan terms.
+    """STK Push consent fee to borrower — PIN seals the offer; amount is not loan repayment.
 
-    Uses ZOWRA-{id} (not LOAN-{id}) so Daraja callbacks route to signature confirmation,
-    not repayment mapping.
+    Uses ZOWRA-{id} (not LOAN-{id}) so callbacks route to signature confirmation, not repayment.
+    Full copy for logs/USSD: `loan_acceptance_copy`; Daraja TransactionDesc is length-limited.
     """
-    desc = f"Zowra L{loan.id} KES{int(loan.amount)}"
-    if len(desc) > 20:
-        desc = desc[:20]
+    from app.services.loan_acceptance_copy import consent_stk_charge_shillings, consent_stk_log_line, stk_transaction_desc
+
+    fee = float(settings.consent_fee_kes)
+    amt = consent_stk_charge_shillings(fee)
+    desc = stk_transaction_desc(int(loan.id))
+    logger.info("%s", consent_stk_log_line(loan, consent_fee_kes=fee))
     logger.info(
-        "Acceptance STK initiating loan_id=%s to_borrower=%s callback=%s",
+        "Acceptance STK initiating loan_id=%s to_borrower=%s amount=%s callback=%s desc=%r",
         loan.id,
         loan.borrower_phone,
+        amt,
         build_callback_url(),
+        desc,
     )
     return stk_push(
         phone=loan.borrower_phone,
-        amount=1,
+        amount=float(amt),
         account_reference=f"ZOWRA-{loan.id}",
         transaction_desc=desc,
     )

@@ -41,12 +41,16 @@ def admin_loans(offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
             "lender_phone": loan.lender_phone,
             "borrower_phone": loan.borrower_phone,
             "amount": loan.amount,
+            "interest_rate_percent": float(getattr(loan, "interest_rate_percent", 0) or 0),
+            "total_repayable": float(getattr(loan, "total_repayable", loan.amount) or loan.amount),
             "amount_repaid": loan.amount_repaid,
             "balance": loan.balance,
             "status": loan.status,
             "created_at": loan.created_at,
             "confirmed_at": loan.confirmed_at,
             "repaid_at": loan.repaid_at,
+            "repayment_period_days": int(getattr(loan, "repayment_period_days", 0) or 0),
+            "maturity_date": loan.maturity_date.isoformat() if loan.maturity_date else None,
         }
         for loan in loans
     ]
