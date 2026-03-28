@@ -105,10 +105,10 @@ code=$(curl -s -o /tmp/zowra_webhook.json -w "%{http_code}" "${json_hdr[@]}" "${
 pass "mpesa webhook"
 
 echo "=== POST /mpesa/c2b/validation & /confirmation ==="
-code=$(curl -s -o /tmp/zowra_c2bv.json -w "%{http_code}" "${json_hdr[@]}" "${webhook_hdr[@]}" -X POST "$BASE/mpesa/c2b/validation" \
+code=$(curl -s -o /tmp/zowra_c2bv.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/mpesa/c2b/validation" \
   -d "{\"BillRefNumber\":\"LOAN-$WLOAN\",\"TransAmount\":\"50\",\"MSISDN\":\"254733333333\",\"TransID\":\"C2BV-${RANDOM}\"}")
 [[ "$code" == "200" ]] || fail "c2b validation $code"
-code=$(curl -s -o /tmp/zowra_c2bc.json -w "%{http_code}" "${json_hdr[@]}" "${webhook_hdr[@]}" -X POST "$BASE/mpesa/c2b/confirmation" \
+code=$(curl -s -o /tmp/zowra_c2bc.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/mpesa/c2b/confirmation" \
   -d "{\"BillRefNumber\":\"LOAN-$WLOAN\",\"TransAmount\":\"50\",\"MSISDN\":\"254733333333\",\"TransID\":\"C2BC-${RANDOM}\"}")
 [[ "$code" == "200" ]] || fail "c2b confirmation $code"
 pass "c2b validation + confirmation"
@@ -143,7 +143,7 @@ payload = {
 print(json.dumps(payload))
 PY
 )
-code=$(curl -s -o /tmp/zowra_stkcb.json -w "%{http_code}" "${json_hdr[@]}" "${webhook_hdr[@]}" -X POST "$BASE/mpesa/stk/callback" -d "$STK_PAYLOAD")
+code=$(curl -s -o /tmp/zowra_stkcb.json -w "%{http_code}" "${json_hdr[@]}" -X POST "$BASE/mpesa/stk/callback" -d "$STK_PAYLOAD")
 [[ "$code" == "200" ]] || fail "stk callback $code $(cat /tmp/zowra_stkcb.json)"
 pass "stk callback (signature for pending loan)"
 

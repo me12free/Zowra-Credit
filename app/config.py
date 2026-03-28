@@ -19,7 +19,14 @@ class Settings:
     mpesa_passkey: str = os.getenv("MPESA_PASSKEY", "")
     mpesa_initiator_name: str = os.getenv("MPESA_INITIATOR_NAME", "")
     mpesa_initiator_password: str = os.getenv("MPESA_INITIATOR_PASSWORD", "")
-    mpesa_callback_path: str = os.getenv("MPESA_CALLBACK_PATH", "/mpesa/webhook")
+    # Set true only while debugging Daraja locally — logs full key/secret/passkey to application logs.
+    mpesa_debug_log_credentials: bool = os.getenv("MPESA_DEBUG_LOG_CREDENTIALS", "").lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    # Must be the STK route Daraja calls after a push (not the generic JSON webhook).
+    mpesa_callback_path: str = os.getenv("MPESA_CALLBACK_PATH", "/mpesa/stk/callback")
     mpesa_c2b_validation_path: str = os.getenv("MPESA_C2B_VALIDATION_PATH", "/mpesa/c2b/validation")
     mpesa_c2b_confirmation_path: str = os.getenv("MPESA_C2B_CONFIRMATION_PATH", "/mpesa/c2b/confirmation")
     at_api_key: str = os.getenv("AT_API_KEY", "")

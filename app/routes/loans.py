@@ -1,3 +1,4 @@
+import logging
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -17,6 +18,8 @@ from app.services.loan_service import (
 )
 from app.services.mpesa_service import DarajaRequestError, send_loan_acceptance_stk
 from app.utils.validators import normalize_phone, parse_amount, validate_phone
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/v1",
@@ -95,8 +98,13 @@ def create_loan_record(payload: dict, db: Session = Depends(get_db)) -> dict:
     try:
         send_loan_acceptance_stk(loan)
         stk_sent = True
-    except DarajaRequestError:
-        pass
+    except DarajaRequestError as exc:
+        logger.warning(
+            "Acceptance STK skipped after loan create: daraja_step=%s status=%s body=%r",
+            getattr(exc, "step", "?"),
+            exc.status_code,
+            exc.body,
+        )
     return {
         "message": "loan created; borrower must accept via M-Pesa STK (KES 1) before debt applies",
         "loan_id": loan.id,

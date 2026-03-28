@@ -11,6 +11,7 @@ from app.services.mpesa_service import (
     DarajaRequestError,
     extract_c2b_fields,
     extract_stk_callback_fields,
+    stk_callback_result_is_success,
     extract_webhook_fields,
     stk_push,
 )
@@ -48,7 +49,7 @@ def _process_payment_from_payload(
         if not updated:
             logger.warning("No pending loan for accept ref=%s phone=%s", account_ref, phone)
             return {"ResultCode": 1, "ResultDesc": "No pending loan for acceptance"}
-        logger.info("Loan signature confirmed loan_id=%s ref=%s", updated.id, ref)
+        logger.info("Loan signature confirmed loan_id=%s ref=%s account_ref=%s", updated.id, ref, account_ref)
         return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
     loan_id = parse_account_reference(account_ref)
@@ -60,6 +61,10 @@ def _process_payment_from_payload(
         logger.info("Repayment processed loan_id=%s ref=%s amount=%s", updated.id, ref, amount)
         return {"ResultCode": 0, "ResultDesc": "Repayment processed"}
 
+    logger.warning(
+        "STK missing ZOWRA-/LOAN- ref; confirming most recent pending loan for borrower. account_ref=%r",
+        account_ref,
+    )
     updated = confirm_loan_by_signature(db, borrower_phone=phone, amount=amount, mpesa_ref=ref)
     if not updated:
         logger.warning("No pending loan found for signature phone=%s ref=%s", phone, ref)
@@ -102,8 +107,7 @@ async def mpesa_webhook(request: Request, db: Session = Depends(get_db)) -> dict
 async def c2b_validation(request: Request) -> dict:
     if not is_safe_content_type(request):
         raise HTTPException(status_code=415, detail="Unsupported content type")
-    if not is_valid_webhook_token(request):
-        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
+    # Daraja does not send MPESA_WEBHOOK_TOKEN; do not gate official M-Pesa callbacks on it.
     payload = await request.json()
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid payload")
@@ -117,8 +121,6 @@ async def c2b_validation(request: Request) -> dict:
 async def c2b_confirmation(request: Request, db: Session = Depends(get_db)) -> dict:
     if not is_safe_content_type(request):
         raise HTTPException(status_code=415, detail="Unsupported content type")
-    if not is_valid_webhook_token(request):
-        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
     payload = await request.json()
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid payload")
@@ -137,14 +139,20 @@ async def c2b_confirmation(request: Request, db: Session = Depends(get_db)) -> d
 async def stk_callback(request: Request, db: Session = Depends(get_db)) -> dict:
     if not is_safe_content_type(request):
         raise HTTPException(status_code=415, detail="Unsupported content type")
-    if not is_valid_webhook_token(request):
-        raise HTTPException(status_code=401, detail="Unauthorized webhook source")
+    # Safaricom STK callback has no custom auth header; MPESA_WEBHOOK_TOKEN is for /mpesa/webhook only.
     payload = await request.json()
     if not isinstance(payload, dict):
         raise HTTPException(status_code=400, detail="Invalid payload")
 
     parsed = extract_stk_callback_fields(payload)
-    if parsed.get("result_code") not in (None, 0):
+    logger.info(
+        "STK callback parsed phone=%s amount=%s account_ref=%r result_code=%r",
+        parsed.get("phone"),
+        parsed.get("amount"),
+        parsed.get("account_ref"),
+        parsed.get("result_code"),
+    )
+    if not stk_callback_result_is_success(parsed.get("result_code")):
         logger.warning("STK callback failed result_code=%s desc=%s", parsed.get("result_code"), parsed.get("result_desc"))
         return {"ResultCode": 0, "ResultDesc": "Received failed STK callback"}
 
@@ -184,6 +192,7 @@ async def trigger_stk_push(payload: dict) -> dict:
             status_code=502,
             detail={
                 "message": "Daraja STK Push failed",
+                "daraja_step": getattr(exc, "step", None),
                 "upstream_status": exc.status_code,
                 "upstream": exc.body,
                 "hint": (

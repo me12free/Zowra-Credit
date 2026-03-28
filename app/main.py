@@ -8,6 +8,7 @@ from app.config import settings
 from app.database import Base, engine
 from app.models import loan, payment, user  # noqa: F401
 from app.routes import admin, health, loans, mpesa, ussd
+from app.services import mpesa_service
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
@@ -20,6 +21,7 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     logger.info("Database initialized successfully.")
+    mpesa_service.warn_if_passkey_invalid()
     yield
 
 
@@ -28,7 +30,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
     description=(
-        "Public: `GET /health`, `POST /ussd`, M-Pesa webhooks (with `MPESA_WEBHOOK_TOKEN`). "
+        "Public: `GET /health`, `POST /ussd`, Daraja `POST /mpesa/stk/callback` / C2B (no custom token). "
+        "`POST /mpesa/webhook` uses `MPESA_WEBHOOK_TOKEN` when set. "
         "`/api/v1/*` and `POST /mpesa/stk-push` / `POST /mpesa/simulate` require `CLIENT_API_TOKEN` "
         "when set (`X-Client-Token` or `Authorization: Bearer`). Admin routes use `X-Admin-Token`."
     ),
@@ -55,7 +58,7 @@ def custom_openapi():
         "type": "apiKey",
         "in": "header",
         "name": "X-Zowra-Webhook-Token",
-        "description": "Same as `MPESA_WEBHOOK_TOKEN` for M-Pesa callbacks.",
+        "description": "Same as `MPESA_WEBHOOK_TOKEN` — only for `POST /mpesa/webhook`, not Daraja STK/C2B.",
     }
     schemes["AdminToken"] = {
         "type": "apiKey",

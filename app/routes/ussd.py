@@ -19,10 +19,33 @@ def _run_acceptance_stk(loan_id: int) -> None:
     db = SessionLocal()
     try:
         loan = db.query(Loan).filter(Loan.id == loan_id).first()
-        if loan and loan.status == "pending":
-            send_loan_acceptance_stk(loan)
+        if not loan:
+            logger.warning("Acceptance STK skipped: loan_id=%s not found", loan_id)
+            return
+        if loan.status != "pending":
+            logger.info("Acceptance STK skipped: loan_id=%s status=%s", loan_id, loan.status)
+            return
+        logger.info(
+            "Acceptance STK running loan_id=%s borrower=%s (lender=%s)",
+            loan.id,
+            loan.borrower_phone,
+            loan.lender_phone,
+        )
+        send_loan_acceptance_stk(loan)
     except DarajaRequestError as exc:
-        logger.warning("Acceptance STK failed loan_id=%s: %s", loan_id, exc.body)
+        logger.error(
+            "Acceptance STK FAILED loan_id=%s daraja_step=%s http_status=%s body=%r",
+            loan_id,
+            getattr(exc, "step", "?"),
+            exc.status_code,
+            exc.body,
+        )
+        if isinstance(exc.body, dict) and exc.body.get("errorMessage") == "Wrong credentials":
+            logger.warning(
+                "Daraja Wrong credentials — check MPESA_CONSUMER_KEY/SECRET, shortcode+passkey "
+                "for same app, sandbox vs production URLs. Set MPESA_DEBUG_LOG_CREDENTIALS=1 "
+                "to log full values (rotate keys after)."
+            )
     except Exception:
         logger.exception("Acceptance STK error loan_id=%s", loan_id)
     finally:
@@ -43,8 +66,22 @@ async def ussd_callback(
         logger.warning("Rejected USSD request with invalid phone: %s", phoneNumber)
         return "END Invalid phone format."
 
-    logger.info("USSD request session=%s service=%s phone=%s", sessionId, serviceCode, phone)
+    raw_text = (text or "").strip()
+    logger.info(
+        "USSD session=%s phone=%s text=%r len=%s",
+        sessionId,
+        phone,
+        raw_text,
+        len(raw_text),
+    )
     body, stk_loans = handle_ussd(phone=phone, text=text, db=db)
+    preview = body[:220] + ("..." if len(body) > 220 else "")
+    logger.info(
+        "USSD response len=%s stk_queue=%s preview=%r",
+        len(body),
+        stk_loans,
+        preview,
+    )
     for lid in stk_loans:
         background_tasks.add_task(_run_acceptance_stk, lid)
     return body

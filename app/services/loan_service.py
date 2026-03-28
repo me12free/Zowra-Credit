@@ -151,7 +151,8 @@ def confirm_loan_by_signature(
     if loan_id is not None:
         loan = q.filter(Loan.id == loan_id).first()
     else:
-        loan = q.order_by(Loan.id.asc()).first()
+        # Most recent pending first (matches latest STK if AccountReference was missing).
+        loan = q.order_by(Loan.id.desc()).first()
     if not loan:
         return None
 
