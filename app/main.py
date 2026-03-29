@@ -6,12 +6,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.utils import get_openapi
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
 from app.database import Base, SessionLocal, engine
 from app.db_migrate import run_migrations
 from app.models import disbursement_job, loan, payment, stk_checkout_session, user  # noqa: F401
-from app.routes import admin, health, loans, mpesa, ussd
+from app.routes import admin, health, loans, mpesa, ussd, auth
 from app.services import mpesa_service
 from app.services.disbursement_service import process_pending_disbursement_jobs
 
@@ -68,6 +69,18 @@ app = FastAPI(
     ),
 )
 
+# CORS middleware
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://localhost:5174",
+    ],  # Frontend dev server
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 
 def custom_openapi():
     if app.openapi_schema:
@@ -78,7 +91,9 @@ def custom_openapi():
         routes=app.routes,
         description=app.description,
     )
-    schemes = openapi_schema.setdefault("components", {}).setdefault("securitySchemes", {})
+    schemes = openapi_schema.setdefault("components", {}).setdefault(
+        "securitySchemes", {}
+    )
     schemes["ClientApiToken"] = {
         "type": "apiKey",
         "in": "header",
@@ -108,6 +123,7 @@ app.include_router(ussd.router)
 app.include_router(mpesa.router)
 app.include_router(loans.router)
 app.include_router(admin.router)
+app.include_router(auth.router)
 
 _static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
 if os.path.isdir(_static_dir):
