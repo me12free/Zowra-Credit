@@ -1,115 +1,266 @@
 # Zowra Credit
 
-Zowra Credit is a USSD-based credit management system built on top of M-Pesa that helps informal groups create, confirm, and repay credit agreements in a structured and traceable way.
+**Community Impact · USSD + M-Pesa credit tracking for informal groups**
 
-The system combines a digital ledger with real mobile money transactions to provide trust, visibility, and accountability for community-based finance.
+Zowra Credit is a **FastAPI** backend that powers **USSD** (Africa’s Talking) and **Safaricom Daraja** (M-Pesa STK, C2B, optional B2C) so lenders and borrowers can **create offers**, **seal agreements with a consent payment**, **repay in full or in part**, and keep a **single source-of-truth ledger**—without a smartphone app for end users.
+
+---
+
+## About
+
+Zowra Credit exists to give **chamas, farmer groups, youth circles, and similar associations** a **traceable** way to run informal credit: who offered what, who accepted, what is owed, and what was repaid—**tied to real M-Pesa events**. The **web portal** (`/portal/`) is an optional read-only JSON viewer for demos; **primary UX is USSD** (`/ussd`).
+
+**What it does**
+
+- **Lender** creates a credit offer (principal, flat interest %, repayment days) via USSD **1** or API.
+- **Borrower** reviews pending offers under USSD **4 — Requests**, accepts (consent STK) or declines.
+- After consent, the loan is **confirmed**; **balance** tracks amount still owed (principal + agreed interest as `total_repayable`).
+- **Borrower** repays via USSD **2** (My loans) or **3** (Repay)—both queue **repayment STK** with routing `LOAN-{id}`; paybill/C2B can also post repayments.
+- **Ledger**: every repayment is a `payments` row; `amount_repaid` and `balance` update; optional **disbursement fee** and **B2C** to lender when configured.
+- **SMS** (optional, Africa’s Talking) and **email** (optional, Resend) notify on activation/repayment/disbursement.
+
+---
 
 ## Problem
 
-Informal credit and group finance are widely used across communities, but they are poorly tracked. Agreements are often verbal, repayment tracking is manual, and there is no standardized system to verify or enforce commitments.
+Informal credit is everywhere, but it is **poorly documented**. Agreements are often verbal, repayments are hard to reconcile, and **trust** breaks when nobody agrees on the balance. Smartphones and bank apps exclude many users.
 
 ## Solution
 
-Zowra Credit provides:
+Zowra Credit **binds each agreement and repayment to M-Pesa** and stores state in **PostgreSQL**:
 
-- USSD-based credit creation
-- M-Pesa-based agreement confirmation (KES 1 digital signature)
-- Real-time debt tracking
-- Structured repayment tracking
+- **USSD** for menus (no app install).
+- **STK Push** for consent (small fee, default KES 1) and repayments.
+- **Account references** `ZOWRA-{id}` (consent) vs `LOAN-{id}` (repayment), plus **`stk_checkout_sessions`** so callbacks still route when Daraja omits metadata.
+- **API + static portal** for judges and integrations (`CLIENT_API_TOKEN` when set).
 
-## Community Impact Positioning
+---
 
-Zowra Credit is designed for community-based financial systems such as:
+## How it works (high level)
 
-- Farmer cooperatives
-- Chamas and savings circles
-- Youth and women groups
-- Informal SACCO-like associations
+```mermaid
+flowchart LR
+  U[USSD / AT] --> API[FastAPI]
+  API --> DB[(PostgreSQL)]
+  API --> D[Daraja STK / C2B]
+  D --> CB[/mpesa/stk/callback/]
+  CB --> API
+  API --> DB
+```
 
-The current demo focuses on farmer credit to keep judging simple, while the platform supports broader community finance use cases.
+1. **Offer** → `pending`, `balance = 0` until accepted.
+2. **Consent STK** (`ZOWRA-{id}`) → `confirmed`, `balance = total_repayable`.
+3. **Repayment** (`LOAN-{id}` or checkout correlation) → `payments` row, balance down; may become `repaid`.
+4. Optional **disbursement job** → B2C net to lender per configured fee bands.
 
-## Core Features
+Detailed behaviour: [docs/LOAN_AND_CONSENT_FLOW.md](docs/LOAN_AND_CONSENT_FLOW.md), [docs/FEES_AND_SETTLEMENT.md](docs/FEES_AND_SETTLEMENT.md).
 
-- Create credit via USSD
-- Confirm agreements via M-Pesa
-- Track loan balances
-- Repay loans via M-Pesa
-- Digital ledger for all transactions
+---
 
-## Tech Stack
+## Screenshots
 
-- Backend: FastAPI (Python)
-- USSD: Africa's Talking
-- Payments: M-Pesa Daraja API
-- Database: PostgreSQL
+Add your captures under [`docs/screenshots/`](docs/screenshots/) (see [docs/screenshots/README.md](docs/screenshots/README.md)). Suggested shots:
 
-## Architecture
+| # | Feature |
+|---|--------|
+| 1 | USSD main menu (Create Credit / My Loans / Repay / Requests) |
+| 2 | Pending offer detail (Requests) |
+| 3 | My loans list with balances / “left” |
+| 4 | Repay flow (full / partial) |
+| 5 | Web portal `/portal/` summary JSON (optional) |
+| 6 | Swagger `/docs` or successful repayment log |
 
-`User -> USSD -> FastAPI -> Database -> M-Pesa -> Webhook -> FastAPI`
+Example (uncomment after adding files):
 
-## Getting Started
+<!-- ![USSD main menu](docs/screenshots/01-ussd-main.png) -->
 
-1. Clone the repository.
-2. Configure environment variables from `.env.example`.
-3. Install dependencies with `pip install -r requirements.txt`.
-4. Run the API with `uvicorn app.main:app --reload`.
-5. Connect Africa's Talking USSD callback and M-Pesa webhook URLs.
-6. Generate tokens with `python3 scripts/generate_secrets.py` and set `CLIENT_API_TOKEN` for frontend/mobile. When set, send `X-Client-Token: <value>` (or `Authorization: Bearer <value>`) on `/api/v1/*`, `POST /mpesa/stk-push`, and `POST /mpesa/simulate`.
+---
 
-## Run with Docker (Recommended)
+## Live demo & assets
 
-1. Ensure Docker Desktop is running.
-2. Keep your `.env` file in project root (provider keys/tokens included).
-3. Start all services:
-   - `docker compose up --build`
-4. API will be available at:
-   - `http://localhost:8000`
-5. Stop services:
-   - `docker compose down`
+| Resource | Link |
+|----------|------|
+| **Deployed API / demo** | _Replace with your public URL (e.g. `https://api.your-demo.com` or ngrok)_ |
+| **Drive / APK / pitch** | _Mandatory: [Google Drive](https://drive.google.com) or similar — add APK, slides, screen recordings_ |
 
-## Core API Endpoints
+**Repository:** must be **public** for submission (verify GitHub visibility).
 
-- `GET /health` - health check (public)
-- `POST /ussd` - Africa's Talking USSD callback (public; no client token)
-- `POST /mpesa/stk-push` - trigger STK push (client token if `CLIENT_API_TOKEN` is set)
-- `POST /mpesa/simulate` - simulate M-Pesa flows for testing (client token if set)
-- `POST /mpesa/stk/callback` - Daraja STK callback (`MPESA_WEBHOOK_TOKEN` if set)
-- `POST /mpesa/c2b/validation` / `POST /mpesa/c2b/confirmation` - C2B (`MPESA_WEBHOOK_TOKEN` if set)
-- `POST /mpesa/webhook` - simple JSON webhook (`MPESA_WEBHOOK_TOKEN` if set)
-- `GET /api/v1/loans?phone=2547XXXXXXXX` - list loans (includes `your_role`)
-- `GET /api/v1/loans/grouped?phone=...` - loans split by borrower/lender and pending acceptance
-- `GET /api/v1/loans/repayable?phone=...` - confirmed loans with balance > 0 (borrower)
-- `POST /api/v1/loans` - create loan
-- `GET /api/v1/loans/{loan_id}?phone=...` - loan details
-- `GET /api/v1/loans/{loan_id}/ledger?phone=...` - ledger
-- `POST /api/v1/loans/{loan_id}/repay` - record repayment
-- `GET /api/v1/dashboard/summary?phone=...` - dashboard totals
-- `GET /admin/*` - admin (`X-Admin-Token`)
+---
 
-Interactive docs: `http://localhost:8000/docs`
+## Test accounts (multi-role)
 
-## Demo Flow
+Use **Kenya-format MSISDNs** (`2547…`). Replace with numbers registered in **Africa’s Talking** / **Daraja sandbox** for your environment.
 
-1. Lender creates credit via USSD.
-2. Borrower confirms with a KES 1 M-Pesa transaction.
-3. Loan is recorded and status changes to confirmed.
-4. Borrower repays the loan.
-5. Ledger updates in real-time.
+| Role | Test phone | Usage |
+|------|------------|--------|
+| **Lender** | `2547XXXXXXXX` | USSD **1** create credit; appears as lender on loans |
+| **Borrower** | `2547YYYYYYYY` | USSD **4** accept/decline; **2** / **3** repay |
+| **API / portal** | Same phones | `GET /api/v1/...?phone=2547...` + header `X-Client-Token: <CLIENT_API_TOKEN>` if set |
+| **Admin** | N/A | `X-Admin-Token: <ADMIN_API_TOKEN>` on `/admin/*` |
 
-## Judge-Ready 2 Minute Demo Script (Community Impact)
+**Sandbox M-Pesa:** use [Safaricom Daraja test credentials](https://developer.safaricom.co.ke/) and test numbers in your app. **Do not commit** real secrets—use `.env` locally.
 
-Use this sequence in your live pitch:
+---
 
-1. "Zowra Credit is financial coordination infrastructure for informal groups such as farmer cooperatives, chamas, and youth groups."
-2. Open USSD flow and create a credit agreement (`pending` state).
-3. Show borrower confirmation through M-Pesa (KES 1 signature), then refresh dashboard (`confirmed` state).
-4. Trigger repayment and show ledger moving to zero balance (`repaid` state).
-5. Close with impact: "This same flow works for any community group with a phone, no smartphone required."
+## Tech stack & tools
 
-## Track
+| Layer | Technology |
+|-------|------------|
+| Runtime | Python 3.12 |
+| API | FastAPI, Uvicorn |
+| ORM / DB | SQLAlchemy, PostgreSQL |
+| Payments | Safaricom Daraja (OAuth, STK Push, C2B, B2C) |
+| USSD | Africa’s Talking |
+| SMS | Africa’s Talking Messaging API (sandbox/production URLs) |
+| Email (optional) | Resend |
+| Container | Docker, Docker Compose |
+| Testing | pytest, httpx |
+| **AI-assisted development** | Cursor IDE / AI pair-programming for implementation and documentation _(disclose per competition rules)_ |
 
-Community Impact
+---
 
-## Tagline
+## Team & collaboration
 
-Simple credit tracking powered by M-Pesa.
+**All contributors are listed below (maximum 6).** Replace placeholders with real names before submission.
+
+| Name | Role |
+|------|------|
+| _Name 1_ | _e.g. Backend / API, M-Pesa integration_ |
+| _Name 2_ | _e.g. USSD flows, product_ |
+| _Name 3_ | _e.g. DevOps, Docker, deployment_ |
+| _Name 4_ | _e.g. Documentation, QA_ |
+| _Name 5_ | _Optional_ |
+| _Name 6_ | _Optional_ |
+
+_Add a line here if the repository is forked or if external mentors were involved (no more than 6 core members per rules above)._
+
+---
+
+## Quick start
+
+### Prerequisites
+
+- Docker & Docker Compose **or** Python 3.12+, PostgreSQL
+- Safaricom Daraja app (sandbox or production)
+- Africa’s Talking account (USSD callback URL to your API)
+
+### 1. Clone and configure
+
+```bash
+git clone https://github.com/<your-org>/Zowra-Credit.git
+cd Zowra-Credit
+cp .env.example .env
+# Edit .env: DATABASE_URL, MPESA_*, BASE_URL (public HTTPS for callbacks), AT_*, tokens
+```
+
+Generate strong tokens (optional helper):
+
+```bash
+python3 scripts/generate_secrets.py
+```
+
+Set `CLIENT_API_TOKEN` / `ADMIN_API_TOKEN` in `.env`; when `CLIENT_API_TOKEN` is set, send `X-Client-Token` or `Authorization: Bearer` on protected routes.
+
+### 2. Run with Docker (recommended)
+
+```bash
+docker compose up --build -d
+```
+
+API: `http://localhost:8000` · Health: `GET /health` · OpenAPI: `http://localhost:8000/docs` · Portal: `http://localhost:8000/portal/`
+
+### 3. Run locally (without Docker)
+
+```bash
+pip install -r requirements.txt
+export DATABASE_URL=postgresql+psycopg2://user:pass@localhost:5432/zowra_credit
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+On startup, the app runs **`create_all`** and **PostgreSQL migrations** in `app/db_migrate.py`.
+
+### 4. Wire external callbacks
+
+- **USSD:** Africa’s Talking → `POST https://<BASE_URL>/ussd` (form fields `sessionId`, `phoneNumber`, `text`, …).
+- **STK callback:** Daraja app → `https://<BASE_URL>/mpesa/stk/callback` (must match `BASE_URL` + `MPESA_CALLBACK_PATH`).
+- **C2B:** register validation/confirmation URLs to `/mpesa/c2b/validation` and `/mpesa/c2b/confirmation`.
+
+Full integration notes: [USSD_DARAJA_E2E_INTEGRATION_GUIDE.md](USSD_DARAJA_E2E_INTEGRATION_GUIDE.md).
+
+---
+
+## Environment variables
+
+Copy **`.env.example`** to `.env` and fill all required keys. Grouped summary:
+
+| Group | Variables |
+|-------|-----------|
+| **Database** | `DATABASE_URL` |
+| **M-Pesa** | `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_PATH`, optional B2C + `MPESA_B2C_*` |
+| **App** | `BASE_URL`, `APP_ENV`, `LOG_LEVEL`, `ADMIN_API_TOKEN`, `CLIENT_API_TOKEN`, `MPESA_WEBHOOK_TOKEN` (custom webhook only) |
+| **USSD / SMS** | `AT_API_KEY`, `AT_USERNAME`, `AT_SMS_ENABLED`, `AT_SMS_SANDBOX` |
+| **Loan rules** | `MAX_INTEREST_RATE_PERCENT`, repayment day limits, `CONSENT_FEE_KES`, `MIN_PARTIAL_REPAY_PERCENT_OF_PRINCIPAL` |
+| **Disbursement** | `DISBURSEMENT_FEE_BANDS_JSON`, `MIN_DISBURSEMENT_KES`, `DISBURSEMENT_WORKER_INTERVAL_SEC` |
+| **Optional** | `RESEND_*`, `ZOWRA_TESTING` (pytest/sqlite only) |
+
+See inline comments in [`.env.example`](.env.example).
+
+---
+
+## Key API surface
+
+| Endpoint | Purpose |
+|----------|---------|
+| `POST /ussd` | Africa’s Talking USSD (public) |
+| `POST /mpesa/stk/callback` | Daraja STK result (public) |
+| `POST /mpesa/c2b/*` | Paybill C2B (public) |
+| `GET /api/v1/loans`, `/grouped`, `/repayable`, `/dashboard/summary` | Client token if set |
+| `GET /api/v1/loans/{id}/ledger` | Payments ledger for a loan |
+| `POST /api/v1/loans`, `POST .../repay` | Create / repay (token if set) |
+| `GET /admin/*` | Admin (`X-Admin-Token`) |
+
+Interactive: `/docs`
+
+---
+
+## Documentation index
+
+| Document | Content |
+|----------|---------|
+| [docs/README.md](docs/README.md) | Doc index |
+| [docs/LOAN_AND_CONSENT_FLOW.md](docs/LOAN_AND_CONSENT_FLOW.md) | Offers, consent, repayment, USSD menus |
+| [docs/FEES_AND_SETTLEMENT.md](docs/FEES_AND_SETTLEMENT.md) | Fees, B2C, worker, SMS |
+| [USSD_DARAJA_E2E_INTEGRATION_GUIDE.md](USSD_DARAJA_E2E_INTEGRATION_GUIDE.md) | AT + Daraja wiring |
+| [FRONTEND_DASHBOARD_GUIDE.md](FRONTEND_DASHBOARD_GUIDE.md) | Portal / API usage |
+| [SECURITY.md](SECURITY.md) | Tokens and callbacks |
+| [SECRETS_SETUP.md](SECRETS_SETUP.md) | Generating secrets |
+
+---
+
+## Code quality
+
+- Service-layer logic in `app/services/`, routes thin.
+- **No secrets** in code; configuration via `.env`.
+- **Idempotent** M-Pesa refs where applicable; ledger reconcile helper for drift.
+- Run tests: `pytest tests/`
+
+---
+
+## License & track
+
+- **Track:** Community Impact  
+- **Tagline:** Simple credit tracking powered by M-Pesa.
+
+---
+
+## Judge demo (≈2 min)
+
+1. State the problem (informal credit, no shared ledger).
+2. USSD **1** — lender creates offer to borrower test number.
+3. USSD **4** — borrower accepts → consent STK (KES 1).
+4. USSD **2** or **3** — repayment STK; show balance / portal / API.
+5. Close: same flow for any group with basic phones.
+
+---
+
+_This README is the single entry point for judges; keep demo links, Drive assets, team table, and screenshots paths updated before deadline._

@@ -78,6 +78,14 @@ Optional hardening: callback amount must match **`CONSENT_FEE_KES`** (within a f
 - Borrower repays using **Paybill / STK** with account reference **`LOAN-{id}`** (or routed repayment APIs) for **repayment** amounts.
 - Those payments use `payment_type=repayment` and **do** reduce `balance` until `repaid`.
 
+### 5a. STK callback routing (Daraja metadata gaps)
+
+Safaricom callbacks sometimes omit **`AccountReference`** in `CallbackMetadata`. The app mitigates this by:
+
+1. **`stk_checkout_sessions`** — When an STK is initiated (`send_loan_acceptance_stk` / `send_repayment_stk`), Daraja’s **`CheckoutRequestID`** is stored with `loan_id` and purpose (`signature` | `repayment`). The STK callback resolves the loan **before** posting the payment.
+2. **JSON blob fallback** — If metadata is empty, the handler scans the raw callback JSON for **`ZOWRA-{id}`** or **`LOAN-{id}`** (same idea as consent vs repayment).
+3. **No blind fallback** — The API does **not** guess “most recent pending loan” when routing is unknown (that previously mis-attributed small amounts).
+
 ## 6. End-state summary
 
 | Event | `status` | `balance` |
@@ -88,9 +96,10 @@ Optional hardening: callback amount must match **`CONSENT_FEE_KES`** (within a f
 | Repayments | `confirmed` | decreases |
 | Fully paid | `repaid` | 0 |
 
-## 7. Optional email (Resend)
+## 7. Optional notifications
 
-If **`User.email`** is set for lender and/or borrower, a short activation email may be sent **after** successful STK signature (non-blocking; failures are logged). Requires **`RESEND_API_KEY`** and **`RESEND_FROM_EMAIL`**. SMS remains a future hook (`AT_SMS_ENABLED` stub).
+- **Email (Resend):** If **`User.email`** is set for lender and/or borrower, a short activation email may be sent after successful STK signature. Requires **`RESEND_API_KEY`** and **`RESEND_FROM_EMAIL`**.
+- **SMS (Africa's Talking):** With **`AT_SMS_ENABLED=1`** and valid **`AT_API_KEY`** / **`AT_USERNAME`**, SMS is sent for loan activation, repayment recorded, and (when B2C completes) disbursement notices. Sandbox uses the sandbox messaging host when **`AT_USERNAME=sandbox`** or **`AT_SMS_SANDBOX=1`**.
 
 ## 8. Configuration (env)
 
@@ -99,18 +108,20 @@ If **`User.email`** is set for lender and/or borrower, a short activation email 
 | `CONSENT_FEE_KES` | STK amount to seal agreement (default `1`). |
 | `MAX_INTEREST_RATE_PERCENT` | Cap on offered rate. |
 | `MIN_/MAX_/DEFAULT_REPAYMENT_PERIOD_DAYS` | Repayment window. |
+| `MIN_PARTIAL_REPAY_PERCENT_OF_PRINCIPAL` | USSD partial repay minimum. |
 | `RESEND_API_KEY` / `RESEND_FROM_EMAIL` | Optional post-activation email. |
-| `AT_SMS_ENABLED` | Reserved for future SMS notifications. |
+| `AT_SMS_ENABLED`, `AT_API_KEY`, `AT_USERNAME`, `AT_SMS_SANDBOX` | Optional SMS. |
 
 ## 9. Implementation map
 
-- `app/services/loan_service.py` — `create_loan`, `list_pending_incoming_for_borrower`, `reject_loan_by_borrower`, `apply_payment` (signature vs repayment), `confirm_loan_by_signature`.
-- `app/services/ussd_service.py` — main menu **4 — Requests**, deferred `stk_queue` on Accept only.
+- `app/services/loan_service.py` — `create_loan`, `list_pending_incoming_for_borrower`, `reject_loan_by_borrower`, `apply_payment` (signature vs repayment), `confirm_loan_by_signature`, ledger reconcile helper.
+- `app/services/ussd_service.py` — menus **2**, **3**, **4 — Requests**, repayment STK queue, partial min validation.
 - `app/services/loan_acceptance_copy.py` — masked phone, USSD/API copy.
-- `app/services/mpesa_service.py` — `send_loan_acceptance_stk`, STK amount = consent fee.
-- `app/routes/ussd.py` — `BackgroundTasks` runs `_run_acceptance_stk` for queued loan ids (from Requests Accept).
-- `app/routes/mpesa.py` — STK callback: success → signature confirm; optional `notification_service` Resend.
-- `app/services/notification_service.py` — `send_loan_activated_resend`, SMS stub.
+- `app/services/mpesa_service.py` — `stk_push`, `send_loan_acceptance_stk`, `send_repayment_stk`, callback field extraction (incl. blob fallbacks).
+- `app/services/stk_session_service.py` — `stk_checkout_sessions` record + resolve by `CheckoutRequestID`.
+- `app/routes/ussd.py` — `BackgroundTasks` runs `_run_acceptance_stk` / `_run_repayment_stk`; records checkout sessions after successful Daraja acceptance.
+- `app/routes/mpesa.py` — STK/C2B → `repay_loan` / `confirm_loan_by_signature`; checkout resolution before payload processing.
+- `app/services/notification_service.py` — Resend + Africa's Talking SMS.
 
 ## 10. Implementation checklist (aligned with this doc)
 

@@ -12,6 +12,7 @@ This document complements [LOAN_AND_CONSENT_FLOW.md](LOAN_AND_CONSENT_FLOW.md) w
 
 - Borrower pays to **your Lipa na M-Pesa shortcode** (same stack as STK/C2B).
 - Account reference **`LOAN-{loan_id}`** routes the callback to `repay_loan` → ledger updates (`payments` row, `amount_repaid`, `balance`, loan may become `repaid`).
+- **STK repayments** also persist **`CheckoutRequestID` → loan** in `stk_checkout_sessions` when Daraja returns it, so callbacks still route if **`AccountReference`** is missing from metadata (see [LOAN_AND_CONSENT_FLOW.md](LOAN_AND_CONSENT_FLOW.md) §5a).
 
 ## Lender payout (B2C out)
 
