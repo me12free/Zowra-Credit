@@ -91,7 +91,8 @@ def test_signup_rejects_invalid_phone(client):
         json={
             "full_name": "A",
             "email": "badphone@example.com",
-            "phone": "254112345678",
+            # Not 2547XXXXXXXX or 25411XXXXXXX (e.g. wrong trunk after 254).
+            "phone": "254123456789",
             "password": "securepass123",
         },
     )
