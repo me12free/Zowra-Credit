@@ -225,17 +225,18 @@ def test_ussd_my_loans_pagination_and_newest_first(db_session):
             interest_rate_percent=0.0,
             repayment_period_days=30,
         )
-    body, _, _ = handle_ussd(lender, "2", db_session)
-    assert "1-3/4" in body
+    body, _, _ = handle_ussd(lender, "2*1", db_session)
+    assert "Loans I Gave" in body
     assert "More" in body
-    body2, _, _ = handle_ussd(lender, "2*4", db_session)
-    assert "4-4/4" in body2
+    body2, _, _ = handle_ussd(lender, "2*1*4", db_session)
+    assert "Loans I Gave" in body2
     assert "More" not in body2
+    assert "100" in body2.replace(" ", "")
 
 
 def test_ussd_create_five_step_defers_stk(db_session):
     """Create stores pending; borrower signs consent from menu 4 Requests only."""
-    text = "1*254722222222*1000*5*30"
+    text = "1*254722222222*1000*5*30*1"
     body, stk, _ = handle_ussd("254711111111", text, db_session)
     assert body.startswith("END ")
     assert len(stk) == 0
@@ -264,7 +265,7 @@ def test_ussd_requests_accept_queues_stk(db_session):
     )
     pending = list_pending_incoming_for_borrower(db_session, "254722222222")
     assert len(pending) == 1
-    body, stk, _ = handle_ussd("254722222222", "4*1*1", db_session)
+    body, stk, _ = handle_ussd("254722222222", "4*1*1*1", db_session)
     assert body.startswith("END ")
     assert len(stk) == 1
     assert stk[0] == pending[0].id
@@ -279,7 +280,7 @@ def test_ussd_requests_reject(db_session):
         interest_rate_percent=0.0,
         repayment_period_days=14,
     )
-    body, stk, _ = handle_ussd("254722222222", "4*1*2", db_session)
+    body, stk, _ = handle_ussd("254722222222", "4*1*2*1", db_session)
     assert "declined" in body.lower()
     assert len(stk) == 0
     db_session.refresh(loan)
@@ -335,7 +336,7 @@ def test_ussd_my_loans_list_shows_outstanding_after_partial_repay(db_session):
     )
     db_session.refresh(loan)
     assert abs(float(loan.balance) - 600.0) < 0.05
-    body, _, _ = handle_ussd(borrower, "2", db_session)
+    body, _, _ = handle_ussd(borrower, "2*2", db_session)
     assert "600" in body.replace(" ", "")
 
 
@@ -365,7 +366,7 @@ def test_ussd_menu3_repay_queues_repayment_stk(db_session):
         loan_id=loan.id,
     )
     db_session.refresh(loan)
-    body, _, repay = handle_ussd("254722222222", "3*1*1", db_session)
+    body, _, repay = handle_ussd("254722222222", "3*1*1*1", db_session)
     assert "M-Pesa" in body or "PIN" in body
     assert len(repay) == 1
     assert repay[0][0] == loan.id

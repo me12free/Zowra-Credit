@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.models.loan import Loan
 from app.models.user import User
-from app.utils.validators import normalize_phone
+from app.utils.validators import format_phone_ke_local, normalize_phone
 
 logger = logging.getLogger(__name__)
 
@@ -46,12 +46,65 @@ def _at_send_sms(to_phone: str, message: str) -> None:
         logger.exception("AT SMS failed to=%s", to)
 
 
+def send_loan_offer_created_notifications(db: Session, loan: Loan) -> None:
+    """SMS lender + borrower when a pending offer is created (USSD/API)."""
+    if not settings.at_sms_enabled:
+        return
+    tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
+    bp = format_phone_ke_local(loan.borrower_phone)
+    lp = format_phone_ke_local(loan.lender_phone)
+    msg_lender = (
+        "[You as LENDER]\n"
+        f"You sent a loan offer of KES {tr:.0f} to {bp}.\n"
+        "Wait for their response."
+    )
+    msg_borrower = (
+        "[You as BORROWER]\n"
+        f"You received a loan offer of KES {tr:.0f} from {lp}.\n"
+        "Dial Zowra USSD → 4 Loan Requests to respond."
+    )
+    _at_send_sms(loan.lender_phone, msg_lender)
+    _at_send_sms(loan.borrower_phone, msg_borrower)
+
+
+def send_loan_declined_notifications(db: Session, loan: Loan) -> None:
+    if not settings.at_sms_enabled:
+        return
+    tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
+    bp = format_phone_ke_local(loan.borrower_phone)
+    lp = format_phone_ke_local(loan.lender_phone)
+    msg_b = (
+        "[You as BORROWER]\n"
+        f"You declined the loan offer from {lp}."
+    )
+    msg_l = (
+        "[You as LENDER]\n"
+        f"{bp} declined your loan offer of KES {tr:.0f}."
+    )
+    _at_send_sms(loan.borrower_phone, msg_b)
+    _at_send_sms(loan.lender_phone, msg_l)
+
+
 def send_loan_activated_sms(db: Session, loan) -> None:
     if not settings.at_sms_enabled:
         return
     tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
-    msg_b = f"Zowra: Your credit is active. Total due KES {tr:.2f}. Repay via menu 3."
-    msg_l = f"Zowra: A credit to your borrower is confirmed. Total due KES {tr:.2f}."
+    bp = format_phone_ke_local(loan.borrower_phone)
+    lp = format_phone_ke_local(loan.lender_phone)
+    due = "—"
+    md = getattr(loan, "maturity_date", None)
+    if md is not None and hasattr(md, "strftime"):
+        due = md.strftime("%d/%m/%Y")
+    msg_b = (
+        "[You as BORROWER]\n"
+        "Loan confirmed.\n"
+        f"Repay KES {tr:.0f} by {due}."
+    )
+    msg_l = (
+        "[You as LENDER]\n"
+        f"{bp} accepted your loan offer of KES {tr:.0f}.\n"
+        "The loan is now active."
+    )
     _at_send_sms(loan.borrower_phone, msg_b)
     _at_send_sms(loan.lender_phone, msg_l)
 
@@ -100,14 +153,34 @@ def send_repayment_recorded_notifications(db: Session, loan: Loan, amount_paid: 
     if not settings.at_sms_enabled:
         return
     bal = float(loan.balance or 0)
-    msg_b = (
-        f"Zowra: Payment recorded KES {amount_paid:.2f}. "
-        f"Balance KES {bal:.2f}.{' Settled.' if loan.status == 'repaid' else ''}"
-    )
-    msg_l = (
-        f"Zowra: Borrower paid KES {amount_paid:.2f}. "
-        f"Outstanding KES {bal:.2f}."
-    )
+    bp = format_phone_ke_local(loan.borrower_phone)
+    due = "—"
+    md = getattr(loan, "maturity_date", None)
+    if md is not None and hasattr(md, "strftime"):
+        due = md.strftime("%d/%m/%Y")
+    if loan.status == "repaid":
+        msg_b = (
+            "[You as BORROWER]\n"
+            f"You have fully repaid KES {amount_paid:.0f}.\n"
+            "This loan is now closed."
+        )
+        msg_l = (
+            "[You as LENDER]\n"
+            f"You received full payment of KES {amount_paid:.0f} from {bp}.\n"
+            "Loan closed."
+        )
+    else:
+        msg_b = (
+            "[You as BORROWER]\n"
+            f"Payment of KES {amount_paid:.0f} received.\n"
+            f"Balance: KES {bal:.0f}.\n"
+            f"Due: {due}."
+        )
+        msg_l = (
+            "[You as LENDER]\n"
+            f"You received KES {amount_paid:.0f} from {bp}.\n"
+            f"Balance remaining: KES {bal:.0f}."
+        )
     _at_send_sms(loan.borrower_phone, msg_b)
     _at_send_sms(loan.lender_phone, msg_l)
 

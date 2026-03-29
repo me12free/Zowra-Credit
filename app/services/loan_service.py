@@ -151,6 +151,12 @@ def create_loan(
     db.add(loan)
     db.commit()
     db.refresh(loan)
+    try:
+        from app.services.notification_service import send_loan_offer_created_notifications
+
+        send_loan_offer_created_notifications(db, loan)
+    except Exception:
+        logger.exception("send_loan_offer_created_notifications failed loan_id=%s", loan.id)
     return loan
 
 
@@ -173,6 +179,38 @@ def list_active_loans_for_phone(db: Session, phone: str) -> list[Loan]:
         db.query(Loan)
         .filter(
             or_(Loan.lender_phone == normalized, Loan.borrower_phone == normalized),
+            Loan.status.in_(["pending", "confirmed"]),
+        )
+        .order_by(Loan.created_at.desc(), Loan.id.desc())
+        .all()
+    )
+    reconcile_loan_balances_from_payments(db, loans)
+    return [ln for ln in loans if ln.status in ("pending", "confirmed")]
+
+
+def list_active_loans_as_lender(db: Session, phone: str) -> list[Loan]:
+    """USSD My Loans → Loans I Gave."""
+    normalized = normalize_phone(phone)
+    loans = (
+        db.query(Loan)
+        .filter(
+            Loan.lender_phone == normalized,
+            Loan.status.in_(["pending", "confirmed"]),
+        )
+        .order_by(Loan.created_at.desc(), Loan.id.desc())
+        .all()
+    )
+    reconcile_loan_balances_from_payments(db, loans)
+    return [ln for ln in loans if ln.status in ("pending", "confirmed")]
+
+
+def list_active_loans_as_borrower(db: Session, phone: str) -> list[Loan]:
+    """USSD My Loans → Loans I Owe."""
+    normalized = normalize_phone(phone)
+    loans = (
+        db.query(Loan)
+        .filter(
+            Loan.borrower_phone == normalized,
             Loan.status.in_(["pending", "confirmed"]),
         )
         .order_by(Loan.created_at.desc(), Loan.id.desc())
@@ -214,6 +252,12 @@ def reject_loan_by_borrower(db: Session, loan_id: int, borrower_phone: str) -> O
     loan.rejected_at = datetime.now(timezone.utc)
     db.commit()
     db.refresh(loan)
+    try:
+        from app.services.notification_service import send_loan_declined_notifications
+
+        send_loan_declined_notifications(db, loan)
+    except Exception:
+        logger.exception("send_loan_declined_notifications failed loan_id=%s", loan.id)
     return loan
 
 

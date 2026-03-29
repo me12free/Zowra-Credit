@@ -14,10 +14,10 @@ Zowra Credit targets **anyone who sells or buys on credit for real goods**—esp
 
 **What it does**
 
-- **Lender** creates a credit offer (principal, flat interest %, repayment days) via USSD **1** or API.
-- **Borrower** reviews pending offers under USSD **4 — Requests**, accepts (consent STK) or declines.
+- **Lender** creates a credit offer (principal, flat interest %, repayment days) via USSD **1 — Give a Loan** (confirm before send) or API.
+- **Borrower** reviews pending offers under USSD **4 — Loan Requests**, accepts (consent STK) or declines.
 - After consent, the loan is **confirmed**; **balance** tracks amount still owed (principal + agreed interest as `total_repayable`).
-- **Borrower** repays via USSD **2** (My loans) or **3** (Repay)—both queue **repayment STK** with routing `LOAN-{id}`; paybill/C2B can also post repayments.
+- **Borrower** repays via USSD **3 — Repay** (or **2 — My Loans → Loans I Owe**); both use **repayment STK** with routing `LOAN-{id}`; paybill/C2B can also post repayments.
 - **Ledger**: every repayment is a `payments` row; `amount_repaid` and `balance` update; optional **disbursement fee** and **B2C** to lender when configured.
 - **SMS** (optional, Africa’s Talking) and **email** (optional, Resend) notify on activation/repayment/disbursement.
 - **Web:** SvelteKit app (`frontend/`) for **dashboard**, **users/loans/transactions** admin views, and **JWT auth** (`/auth/login`, `/auth/signup`).
@@ -63,20 +63,26 @@ Detailed behaviour (product, fees, AT/Daraja, dashboard, security): **[docs/REFE
 
 ## Screenshots
 
-Add your captures under [`docs/screenshots/`](docs/screenshots/) (see [docs/screenshots/README.md](docs/screenshots/README.md)). Suggested shots:
+Assets live in [`frontend/assets/`](frontend/assets/) (see [docs/screenshots/README.md](docs/screenshots/README.md)).
 
 | # | Feature |
 |---|--------|
-| 1 | USSD main menu (Create Credit / My Loans / Repay / Requests) |
-| 2 | Pending offer detail (Requests) |
-| 3 | My loans list with balances / “left” |
-| 4 | Repay flow (full / partial) |
-| 5 | Web dashboard login (SvelteKit) or `/portal/` JSON (optional) |
-| 6 | Swagger `/docs` or successful repayment log |
+| 1 | USSD main menu (Give a Loan / My Loans / Repay / Loan Requests) |
+| 2 | Loan Requests / pending offers |
+| 3 | My Loans (Loans I Gave / Owe) |
+| 4 | Repay a Loan |
+| 5 | Web dashboard (add when ready) |
+| 6 | Swagger `/docs` or repayment log (optional) |
 
-Example (uncomment after adding files):
+**Preview**
 
-<!-- ![USSD main menu](docs/screenshots/01-ussd-main.png) -->
+![USSD — main menu](frontend/assets/01-ussd-main.png)
+
+![USSD — loan requests](frontend/assets/02-ussd-requests.png)
+
+![USSD — my loans](frontend/assets/03-ussd-my-loans.png)
+
+![USSD — repay](frontend/assets/04-ussd-repay.png)
 
 ---
 

@@ -46,7 +46,9 @@ class UserCreate(BaseModel):
     def phone_must_be_valid_ke_mobile(cls, v: str) -> str:
         n = normalize_phone(v)
         if not validate_phone(n):
-            raise ValueError("Invalid Kenya mobile number (e.g. 254712345678 or 0712345678)")
+            raise ValueError(
+                "Invalid Kenya mobile number (e.g. 254712345678, 0712345678, 0114077400, or 254114077400)"
+            )
         return n
 
     @field_validator("email")

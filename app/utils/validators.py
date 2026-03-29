@@ -1,11 +1,12 @@
 import re
 from typing import Optional
 
-KENYA_PHONE_PATTERN = re.compile(r"^(?:254|0)?7\d{8}$")
+# Primary GSM: 2547XXXXXXXX; some test/sandbox MSISDNs use 25411XXXXXXX (e.g. 0114077400 national).
+KENYA_PHONE_PATTERN = re.compile(r"^(?:254|0)?(?:7\d{8}|11\d{7})$")
 
 
 def normalize_phone(phone: str) -> str:
-    """Normalize to 2547XXXXXXXX (12 digits). Strips spaces/dashes/+ from pasted numbers."""
+    """Normalize to 12-digit MSISDN (254…). Strips spaces/dashes/+ from pasted numbers."""
     if phone is None:
         return ""
     s = str(phone).strip()
@@ -26,7 +27,19 @@ def normalize_phone(phone: str) -> str:
 
 def validate_phone(phone: str) -> bool:
     normalized = normalize_phone(phone)
-    return bool(re.fullmatch(r"2547\d{8}", normalized))
+    if re.fullmatch(r"2547\d{8}", normalized):
+        return True
+    if re.fullmatch(r"25411\d{7}", normalized):
+        return True
+    return False
+
+
+def format_phone_ke_local(phone: str) -> str:
+    """Local 0-prefixed display: 07… or 011… from 2547… / 25411…."""
+    n = normalize_phone(phone)
+    if re.fullmatch(r"2547\d{8}", n) or re.fullmatch(r"25411\d{7}", n):
+        return f"0{n[3:]}"
+    return n or "—"
 
 
 def parse_amount(value) -> Optional[float]:
