@@ -5,12 +5,23 @@ KENYA_PHONE_PATTERN = re.compile(r"^(?:254|0)?7\d{8}$")
 
 
 def normalize_phone(phone: str) -> str:
-    stripped = str(phone).strip().replace("+", "")
-    if stripped.startswith("0") and len(stripped) == 10:
-        return "254" + stripped[1:]
-    if stripped.startswith("7") and len(stripped) == 9:
-        return "254" + stripped
-    return stripped
+    """Normalize to 2547XXXXXXXX (12 digits). Strips spaces/dashes/+ from pasted numbers."""
+    if phone is None:
+        return ""
+    s = str(phone).strip()
+    s = re.sub(r"[\s\-\(\)\u00a0]", "", s)
+    if s.startswith("+"):
+        s = s[1:]
+    if not s:
+        return ""
+    if s.isdigit():
+        if len(s) == 12 and s.startswith("254"):
+            return s
+        if len(s) == 10 and s.startswith("0"):
+            return "254" + s[1:]
+        if len(s) == 9 and s.startswith("7"):
+            return "254" + s
+    return s
 
 
 def validate_phone(phone: str) -> bool:

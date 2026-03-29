@@ -47,6 +47,11 @@ class Settings:
     consent_fee_kes: float = float(os.getenv("CONSENT_FEE_KES", "1"))
     # Set ZOWRA_TESTING=1 to allow sqlite in-memory DB (pytest only)
     zowra_testing: bool = os.getenv("ZOWRA_TESTING", "").lower() in ("1", "true", "yes")
+    # Optional: Resend emails after loan activation (STK consent success); no-op if unset
+    resend_api_key: str = os.getenv("RESEND_API_KEY", "")
+    resend_from_email: str = os.getenv("RESEND_FROM_EMAIL", "")
+    # Future: Africa's Talking SMS when implementing notify-by-SMS
+    at_sms_enabled: bool = os.getenv("AT_SMS_ENABLED", "").lower() in ("1", "true", "yes")
 
 
 settings = Settings()

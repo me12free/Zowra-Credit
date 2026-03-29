@@ -40,7 +40,7 @@ def consent_stk_log_line(loan: "Loan", *, consent_fee_kes: float) -> str:
     return (
         f"Offer L{loan.id}: lender {lender_m} → borrower {mask_phone_for_display(loan.borrower_phone)} | "
         f"principal KES {loan.amount:.2f} → repay KES {tr:.2f} @ {ir:.2g}% flat | "
-        f"{pd}d to repay | consent STK KES {consent_fee_kes:g} (seals only, not repayment)"
+        f"{pd}d to repay | consent fee KES {consent_fee_kes:g} (signs offer; not repayment)"
     )
 
 
@@ -51,7 +51,6 @@ def ussd_loan_created_end_message(loan: "Loan", *, consent_fee_kes: float) -> st
     pd = int(getattr(loan, "repayment_period_days", 0) or 0)
     fee = int(round(consent_fee_kes)) if consent_fee_kes >= 1 else consent_fee_kes
     return (
-        f"END Sent. Borrower STK KES{fee}: {lm} lends KES{loan.amount:.0f} @ {ir:.0f}%/{pd}d. "
-        f"Fee seals deal only. PIN=accept. "
-        f"Phone STK shows Paybill name+amt+ZOWRA-{loan.id} (M-Pesa UI, not our full text)."
+        f"END Offer saved. Borrower: menu 4 Requests → sign consent (fee KES{fee}, PIN). "
+        f"{lm} KES{loan.amount:.0f} @ {ir:.0f}%/{pd}d."
     )

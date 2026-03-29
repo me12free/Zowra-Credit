@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.dependencies import require_client_token
 from app.services.loan_service import confirm_loan_by_signature, repay_loan
+from app.services.notification_service import send_loan_activated_resend, send_loan_activated_sms
 from app.services.mpesa_service import (
     DarajaRequestError,
     extract_c2b_fields,
@@ -20,6 +21,18 @@ from app.utils.validators import parse_account_reference, parse_amount, parse_zo
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/mpesa", tags=["mpesa"])
+
+
+def _notify_loan_activated(db: Session, loan) -> None:
+    """Do not fail M-Pesa callback if optional notifications error."""
+    try:
+        send_loan_activated_resend(db, loan)
+    except Exception:
+        logger.exception("Resend post-activation failed loan_id=%s", getattr(loan, "id", None))
+    try:
+        send_loan_activated_sms(db, loan)
+    except Exception:
+        logger.exception("SMS post-activation failed loan_id=%s", getattr(loan, "id", None))
 
 
 def _process_payment_from_payload(
@@ -50,6 +63,7 @@ def _process_payment_from_payload(
             logger.warning("No pending loan for accept ref=%s phone=%s", account_ref, phone)
             return {"ResultCode": 1, "ResultDesc": "No pending loan for acceptance"}
         logger.info("Loan signature confirmed loan_id=%s ref=%s account_ref=%s", updated.id, ref, account_ref)
+        _notify_loan_activated(db, updated)
         return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
     loan_id = parse_account_reference(account_ref)
@@ -71,6 +85,7 @@ def _process_payment_from_payload(
         return {"ResultCode": 1, "ResultDesc": "No pending loan found"}
 
     logger.info("Loan signature confirmed loan_id=%s ref=%s", updated.id, ref)
+    _notify_loan_activated(db, updated)
     return {"ResultCode": 0, "ResultDesc": "Accepted"}
 
 

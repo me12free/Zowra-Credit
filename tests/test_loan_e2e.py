@@ -8,6 +8,7 @@ from app.services.loan_service import (
     confirm_loan_by_signature,
     create_loan,
     get_user_dashboard_summary,
+    list_pending_incoming_for_borrower,
     repay_loan,
 )
 from app.services.ussd_service import handle_ussd
@@ -70,7 +71,7 @@ def test_signature_does_not_close_micro_loan(db_session):
     updated = confirm_loan_by_signature(
         db_session,
         borrower_phone="254722222222",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-MICRO",
         loan_id=loan.id,
     )
@@ -92,7 +93,7 @@ def test_confirm_signature_sets_maturity_and_metrics(db_session):
     updated = confirm_loan_by_signature(
         db_session,
         borrower_phone="254722222222",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-001",
         loan_id=loan.id,
     )
@@ -122,7 +123,7 @@ def test_partial_then_full_repay(db_session):
     confirm_loan_by_signature(
         db_session,
         borrower_phone="254722222222",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-002",
         loan_id=loan.id,
     )
@@ -161,7 +162,7 @@ def test_dashboard_overdue_count(db_session):
     confirm_loan_by_signature(
         db_session,
         borrower_phone="254733333333",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-003",
         loan_id=loan.id,
     )
@@ -198,17 +199,57 @@ def test_ussd_my_loans_pagination_and_newest_first(db_session):
     assert "More" not in body2
 
 
-def test_ussd_create_five_step_queues_stk(db_session):
+def test_ussd_create_five_step_defers_stk(db_session):
+    """Create stores pending; borrower signs consent from menu 4 Requests only."""
     text = "1*254722222222*1000*5*30"
     body, stk = handle_ussd("254711111111", text, db_session)
     assert body.startswith("END ")
-    assert len(stk) == 1
+    assert len(stk) == 0
     from app.models.loan import Loan
 
-    row = db_session.query(Loan).filter(Loan.id == stk[0]).first()
+    row = (
+        db_session.query(Loan)
+        .filter(Loan.lender_phone == "254711111111", Loan.borrower_phone == "254722222222")
+        .order_by(Loan.id.desc())
+        .first()
+    )
     assert row is not None
     assert row.repayment_period_days == 30
     assert row.interest_rate_percent == min(5.0, settings.max_interest_rate_percent)
+    assert row.status == "pending"
+
+
+def test_ussd_requests_accept_queues_stk(db_session):
+    create_loan(
+        db_session,
+        lender_phone="254711111111",
+        borrower_phone="254722222222",
+        amount=500.0,
+        interest_rate_percent=10.0,
+        repayment_period_days=30,
+    )
+    pending = list_pending_incoming_for_borrower(db_session, "254722222222")
+    assert len(pending) == 1
+    body, stk = handle_ussd("254722222222", "4*1*1", db_session)
+    assert body.startswith("END ")
+    assert len(stk) == 1
+    assert stk[0] == pending[0].id
+
+
+def test_ussd_requests_reject(db_session):
+    loan = create_loan(
+        db_session,
+        lender_phone="254711111111",
+        borrower_phone="254722222222",
+        amount=300.0,
+        interest_rate_percent=0.0,
+        repayment_period_days=14,
+    )
+    body, stk = handle_ussd("254722222222", "4*1*2", db_session)
+    assert "declined" in body.lower()
+    assert len(stk) == 0
+    db_session.refresh(loan)
+    assert loan.status == "rejected"
 
 
 def test_api_loan_includes_metrics(client):

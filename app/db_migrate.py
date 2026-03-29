@@ -67,3 +67,21 @@ def run_migrations(engine: Engine) -> None:
                 text("ALTER TABLE loans ADD COLUMN maturity_date TIMESTAMP WITH TIME ZONE")
             )
             logger.info("Migration: added loans.maturity_date")
+        if "rejected_at" not in cols:
+            conn.execute(
+                text("ALTER TABLE loans ADD COLUMN rejected_at TIMESTAMP WITH TIME ZONE")
+            )
+            logger.info("Migration: added loans.rejected_at")
+
+        insp = inspect(conn)
+        if insp.has_table("users"):
+            ucols = {c["name"] for c in insp.get_columns("users")}
+            if "email" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(255)"))
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_unique "
+                        "ON users (email) WHERE email IS NOT NULL"
+                    )
+                )
+                logger.info("Migration: added users.email")

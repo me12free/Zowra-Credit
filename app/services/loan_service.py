@@ -97,6 +97,55 @@ def list_loans_for_phone(db: Session, phone: str) -> list[Loan]:
     )
 
 
+def list_active_loans_for_phone(db: Session, phone: str) -> list[Loan]:
+    """USSD menu 2 (My loans): pending and confirmed only — excludes repaid and rejected."""
+    normalized = normalize_phone(phone)
+    return (
+        db.query(Loan)
+        .filter(
+            or_(Loan.lender_phone == normalized, Loan.borrower_phone == normalized),
+            Loan.status.in_(["pending", "confirmed"]),
+        )
+        .order_by(Loan.created_at.desc(), Loan.id.desc())
+        .all()
+    )
+
+
+def list_pending_incoming_for_borrower(db: Session, phone: str) -> list[Loan]:
+    """Incoming offers for USSD menu 4 (Requests): borrower_phone match and status pending only.
+
+    Excludes rejected, confirmed, and repaid. My loans (menu 2) shows only pending+confirmed active rows.
+    """
+    normalized = normalize_phone(phone)
+    return (
+        db.query(Loan)
+        .filter(Loan.borrower_phone == normalized, Loan.status == "pending")
+        .order_by(Loan.created_at.desc(), Loan.id.desc())
+        .all()
+    )
+
+
+def reject_loan_by_borrower(db: Session, loan_id: int, borrower_phone: str) -> Optional[Loan]:
+    """Borrower declines a pending offer."""
+    normalized = normalize_phone(borrower_phone)
+    loan = (
+        db.query(Loan)
+        .filter(
+            Loan.id == loan_id,
+            Loan.borrower_phone == normalized,
+            Loan.status == "pending",
+        )
+        .first()
+    )
+    if not loan:
+        return None
+    loan.status = "rejected"
+    loan.rejected_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(loan)
+    return loan
+
+
 def list_repayable_loans_for_borrower(db: Session, phone: str) -> list[Loan]:
     """Confirmed loans with outstanding balance (borrower may repay)."""
     normalized = normalize_phone(phone)
@@ -292,7 +341,7 @@ def get_user_dashboard_summary(db: Session, phone: str) -> dict:
         db.query(func.count(Loan.id))
         .filter(
             or_(Loan.lender_phone == normalized, Loan.borrower_phone == normalized),
-            Loan.status != "repaid",
+            Loan.status.notin_(["repaid", "rejected"]),
         )
         .scalar()
     )
@@ -358,6 +407,7 @@ def get_admin_dashboard_summary(db: Session) -> dict:
     pending_count = db.query(func.count(Loan.id)).filter(Loan.status == "pending").scalar() or 0
     confirmed_count = db.query(func.count(Loan.id)).filter(Loan.status == "confirmed").scalar() or 0
     repaid_count = db.query(func.count(Loan.id)).filter(Loan.status == "repaid").scalar() or 0
+    rejected_count = db.query(func.count(Loan.id)).filter(Loan.status == "rejected").scalar() or 0
 
     return {
         "total_users": int(total_users),
@@ -369,6 +419,7 @@ def get_admin_dashboard_summary(db: Session) -> dict:
             "pending": int(pending_count),
             "confirmed": int(confirmed_count),
             "repaid": int(repaid_count),
+            "rejected": int(rejected_count),
         },
     }
 
