@@ -2,25 +2,27 @@
     import { apiFetch } from '$lib/api';
     import { token } from '$lib/auth';
     import { goto } from '$app/navigation';
+    import { toast } from '$lib/toast';
+    import { getUserMessage } from '$lib/userMessage';
 
     let email = $state('');
     let password = $state('');
-    let error = $state('');
+    let showPassword = $state(false);
     let loading = $state(false);
 
     async function handleLogin(e: SubmitEvent) {
         e.preventDefault();
         loading = true;
-        error = '';
         try {
             const data = await apiFetch('/auth/login', {
                 method: 'POST',
                 body: JSON.stringify({ email, password })
             });
             token.set(data.access_token);
+            toast.success("Welcome back — you're signed in.");
             goto('/');
-        } catch (err: any) {
-            error = err.message;
+        } catch (err) {
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }
@@ -45,18 +47,15 @@
             <!-- Login Card -->
             <div class="w-full bg-white rounded-2xl p-10 md:p-12 shadow-[0_20px_50px_rgba(0,0,0,0.05)] border border-slate-100">
                 <form onsubmit={handleLogin} class="space-y-6">
-                    {#if error}
-                        <div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm font-medium border border-red-100">
-                            {error}
-                        </div>
-                    {/if}
-                    
-                    <!-- Input Group: Email -->
-                    <div class="space-y-2">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-500">Email Address</label>
+                    <!-- Input Group: Email (label wraps control for a11y) -->
+                    <label class="block space-y-2">
+                        <span class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-500">Email Address</span>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">mail</span>
+                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors" aria-hidden="true">mail</span>
                             <input 
+                                id="login-email"
+                                name="email"
+                                autocomplete="email"
                                 bind:value={email}
                                 required
                                 class="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-400 text-sm" 
@@ -64,24 +63,40 @@
                                 type="email"
                             />
                         </div>
-                    </div>
+                    </label>
 
-                    <!-- Input Group: Password -->
+                    <!-- Password: label wraps field; link stays outside label -->
                     <div class="space-y-2">
                         <div class="flex justify-between items-end px-1">
-                            <label class="block text-[11px] font-bold tracking-widest uppercase text-slate-500">Password</label>
+                            <span class="block text-[11px] font-bold tracking-widest uppercase text-slate-500">Password</span>
                             <a class="text-[11px] font-bold text-[#0058be] hover:text-[#2170e4] uppercase tracking-wider transition-colors" href="/login">Forgot password?</a>
                         </div>
-                        <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">lock</span>
-                            <input 
-                                bind:value={password}
-                                required
-                                class="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-400 text-sm" 
-                                placeholder="••••••••" 
-                                type="password"
-                            />
-                        </div>
+                        <label class="block">
+                            <span class="sr-only">Password</span>
+                            <div class="relative group">
+                                <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors pointer-events-none" aria-hidden="true">lock</span>
+                                <input 
+                                    id="login-password"
+                                    name="password"
+                                    autocomplete="current-password"
+                                    bind:value={password}
+                                    required
+                                    class="w-full pl-12 pr-12 py-4 bg-white border border-slate-200 rounded-xl focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-400 text-sm" 
+                                    placeholder="••••••••" 
+                                    type={showPassword ? 'text' : 'password'}
+                                />
+                                <button
+                                    type="button"
+                                    class="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-[#0058be] hover:bg-blue-500/5 transition-colors"
+                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                    onclick={() => (showPassword = !showPassword)}
+                                >
+                                    <span class="material-symbols-outlined text-xl" aria-hidden="true">
+                                        {showPassword ? 'visibility_off' : 'visibility'}
+                                    </span>
+                                </button>
+                            </div>
+                        </label>
                     </div>
 
                     <!-- CTA Button -->

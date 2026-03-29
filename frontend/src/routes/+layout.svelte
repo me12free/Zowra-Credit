@@ -4,6 +4,8 @@
     import { token, logout } from '$lib/auth';
     import { goto } from '$app/navigation';
     import { onMount } from 'svelte';
+    import Toaster from '$lib/Toaster.svelte';
+    import { toast } from '$lib/toast';
 
     let { children } = $props();
 
@@ -23,6 +25,7 @@
 
     function handleLogout() {
         logout();
+        toast.info('You have been signed out.');
         goto('/login');
     }
 
@@ -35,6 +38,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet" />
     <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
 </svelte:head>
+
+<Toaster />
 
 {#if isAuthPage}
     {@render children()}

@@ -159,7 +159,7 @@ Generate strong tokens (optional helper):
 python3 scripts/generate_secrets.py
 ```
 
-Set `CLIENT_API_TOKEN` / `ADMIN_API_TOKEN` in `.env`; when `CLIENT_API_TOKEN` is set, send `X-Client-Token` or `Authorization: Bearer` on protected routes.
+Set `JWT_SECRET_KEY` (backend only), `CLIENT_API_TOKEN`, and `ADMIN_API_TOKEN` in `.env` (see [SECRETS_SETUP.md](SECRETS_SETUP.md)). When `CLIENT_API_TOKEN` is set, send `X-Client-Token` or `Authorization: Bearer` on protected routes.
 
 ### 2. Run with Docker (recommended)
 
@@ -197,7 +197,7 @@ Copy **`.env.example`** to `.env` and fill all required keys. Grouped summary:
 |-------|-----------|
 | **Database** | `DATABASE_URL` |
 | **M-Pesa** | `MPESA_CONSUMER_KEY`, `MPESA_CONSUMER_SECRET`, `MPESA_SHORTCODE`, `MPESA_PASSKEY`, `MPESA_CALLBACK_PATH`, optional B2C + `MPESA_B2C_*` |
-| **App** | `BASE_URL`, `APP_ENV`, `LOG_LEVEL`, `ADMIN_API_TOKEN`, `CLIENT_API_TOKEN`, `MPESA_WEBHOOK_TOKEN` (custom webhook only) |
+| **App** | `BASE_URL`, `APP_ENV`, `LOG_LEVEL`, `JWT_SECRET_KEY` (backend only; user auth JWTs), `ADMIN_API_TOKEN`, `CLIENT_API_TOKEN`, `MPESA_WEBHOOK_TOKEN` (custom webhook only) |
 | **USSD / SMS** | `AT_API_KEY`, `AT_USERNAME`, `AT_SMS_ENABLED`, `AT_SMS_SANDBOX` |
 | **Loan rules** | `MAX_INTEREST_RATE_PERCENT`, repayment day limits, `CONSENT_FEE_KES`, `MIN_PARTIAL_REPAY_PERCENT_OF_PRINCIPAL` |
 | **Disbursement** | `DISBURSEMENT_FEE_BANDS_JSON`, `MIN_DISBURSEMENT_KES`, `DISBURSEMENT_WORKER_INTERVAL_SEC` |

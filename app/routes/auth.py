@@ -1,27 +1,27 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from jose import JWTError, jwt
 from passlib.context import CryptContext
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models.user import User
-from app.config import settings
+from app.utils.validators import normalize_phone, validate_phone
 
-# Password hashing
+# Password hashing (passlib pbkdf2_sha256)
 pwd_context = CryptContext(schemes=["pbkdf2_sha256"], deprecated="auto")
 
-# JWT Configuration
-SECRET_KEY = settings.admin_api_token  # Using existing admin token as secret for now
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 60 * 24  # 1 day
 
-# OAuth2 scheme
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+SECRET_KEY = settings.jwt_secret_key
+
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -36,31 +36,50 @@ class TokenData(BaseModel):
 
 
 class UserCreate(BaseModel):
-    full_name: str
+    full_name: str = Field(..., min_length=1, max_length=255)
     email: EmailStr
-    password: str
-    phone: str
+    password: str = Field(..., min_length=8, max_length=128)
+    phone: str = Field(..., min_length=1, max_length=32)
+
+    @field_validator("phone")
+    @classmethod
+    def phone_must_be_valid_ke_mobile(cls, v: str) -> str:
+        n = normalize_phone(v)
+        if not validate_phone(n):
+            raise ValueError("Invalid Kenya mobile number (e.g. 254712345678 or 0712345678)")
+        return n
+
+    @field_validator("email")
+    @classmethod
+    def email_normalized(cls, v: str) -> str:
+        return str(v).lower().strip()
 
 
 class UserLogin(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def email_normalized(cls, v: str) -> str:
+        return str(v).lower().strip()
 
 
-def verify_password(plain_password, hashed_password):
+def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
 
-def get_password_hash(password):
+def get_password_hash(password: str) -> str:
     return pwd_context.hash(password)
 
 
 def create_access_token(data: dict, expires_delta: Optional[timedelta] = None):
     to_encode = data.copy()
+    now = datetime.now(timezone.utc)
     if expires_delta:
-        expire = datetime.utcnow() + expires_delta
+        expire = now + expires_delta
     else:
-        expire = datetime.utcnow() + timedelta(minutes=15)
+        expire = now + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
     to_encode.update({"exp": expire})
     encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
@@ -76,7 +95,7 @@ def get_current_user(
     )
     try:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
-        email: str = payload.get("sub")
+        email: str | None = payload.get("sub")
         if email is None:
             raise credentials_exception
         token_data = TokenData(email=email)
@@ -90,7 +109,6 @@ def get_current_user(
 
 @router.post("/signup", response_model=Token)
 def signup(user_in: UserCreate, db: Session = Depends(get_db)):
-    # Check if user already exists
     user = db.query(User).filter(User.email == user_in.email).first()
     if user:
         raise HTTPException(
@@ -104,13 +122,12 @@ def signup(user_in: UserCreate, db: Session = Depends(get_db)):
             detail="User with this phone already exists",
         )
 
-    # Create new user
     new_user = User(
         full_name=user_in.full_name,
         email=user_in.email,
         phone=user_in.phone,
         hashed_password=get_password_hash(user_in.password),
-        role="admin",  # Defaulting to admin for this exercise as per request
+        role="farmer",
     )
     db.add(new_user)
     db.commit()
@@ -126,7 +143,13 @@ def signup(user_in: UserCreate, db: Session = Depends(get_db)):
 @router.post("/login", response_model=Token)
 def login(user_in: UserLogin, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == user_in.email).first()
-    if not user or not verify_password(user_in.password, user.hashed_password):
+    if not user or not user.hashed_password:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    if not verify_password(user_in.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",

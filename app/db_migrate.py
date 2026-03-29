@@ -86,6 +86,21 @@ def run_migrations(engine: Engine) -> None:
                 )
                 logger.info("Migration: added users.email")
 
+            ucols = {c["name"] for c in insp.get_columns("users")}
+            if "full_name" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN full_name VARCHAR(255)"))
+                logger.info("Migration: added users.full_name")
+            if "hashed_password" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN hashed_password VARCHAR(255)"))
+                logger.info("Migration: added users.hashed_password")
+            if "role" not in ucols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'farmer'"
+                    )
+                )
+                logger.info("Migration: added users.role")
+
         insp = inspect(conn)
         if not insp.has_table("disbursement_jobs"):
             conn.execute(

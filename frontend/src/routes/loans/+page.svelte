@@ -1,15 +1,19 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { apiFetch } from '$lib/api';
+    import { toast } from '$lib/toast';
+    import type { AdminLoan } from '$lib/types';
+    import { getUserMessage } from '$lib/userMessage';
 
-    let loans = $state([]);
+    let loans = $state<AdminLoan[]>([]);
     let loading = $state(true);
 
     onMount(async () => {
         try {
             loans = await apiFetch('/admin/loans');
+            toast.success('Loans loaded.');
         } catch (err) {
-            console.error('Failed to fetch loans:', err);
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }

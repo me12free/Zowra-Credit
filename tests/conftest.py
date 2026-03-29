@@ -6,6 +6,7 @@ os.environ["ZOWRA_TESTING"] = "1"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ.setdefault("CLIENT_API_TOKEN", "")
 os.environ.setdefault("DISBURSEMENT_WORKER_INTERVAL_SEC", "0")
+os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-for-pytest-only")
 
 import pytest
 from fastapi.testclient import TestClient

@@ -9,9 +9,6 @@ python-multipart
 pytest
 httpx
 resend
-passlib
-pyjwt
-python-jose[cryptography]
 passlib[bcrypt]
 python-jose[cryptography]
 pydantic[email]

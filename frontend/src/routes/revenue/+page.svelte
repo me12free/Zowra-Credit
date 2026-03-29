@@ -1,17 +1,21 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { apiFetch } from '$lib/api';
+    import { toast } from '$lib/toast';
+    import type { AdminPayment } from '$lib/types';
+    import { getUserMessage } from '$lib/userMessage';
 
-    let payments = $state([]);
+    let payments = $state<AdminPayment[]>([]);
     let loading = $state(true);
     let totalRevenue = $derived(payments.reduce((acc, p) => acc + (p.payment_type === 'signature' ? p.amount : 0), 0));
 
     onMount(async () => {
         try {
-            const allPayments = await apiFetch('/admin/payments');
-            payments = allPayments.filter(p => p.payment_type === 'signature');
+            const allPayments = (await apiFetch('/admin/payments')) as AdminPayment[];
+            payments = allPayments.filter((p) => p.payment_type === 'signature');
+            toast.success('Revenue data loaded.');
         } catch (err) {
-            console.error('Failed to fetch revenue data:', err);
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }

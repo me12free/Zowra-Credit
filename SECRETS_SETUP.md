@@ -7,14 +7,19 @@ Use the generator script to print strong tokens only.
 Run from project root:
 
 ```bash
-python scripts/generate_secrets.py
+python3 scripts/generate_secrets.py
 ```
 
 It prints:
 
-- `ADMIN_API_TOKEN=...`
-- `MPESA_WEBHOOK_TOKEN=...`
-- `CLIENT_API_TOKEN=...` (same value in backend `.env` and frontend env; send as `X-Client-Token` on `/api/v1/*` and on `POST /mpesa/stk-push` / `POST /mpesa/simulate` when the backend has this variable set)
+| Variable | Where to add |
+|----------|----------------|
+| **`JWT_SECRET_KEY`** | **Backend only** — root `.env` (or Docker Compose `env_file`). Signs user session JWTs for `/auth/login`, `/auth/signup`, `/auth/me`. **Never** put this in the frontend: the browser only stores the **issued token** after login, not the signing secret. |
+| **`ADMIN_API_TOKEN`** | **Backend** `.env` **and** **frontend** `frontend/.env` as `VITE_ADMIN_API_TOKEN` — for `GET /admin/*` (dashboard, loans, users, payments). |
+| **`CLIENT_API_TOKEN`** | **Backend** `.env` **and** **frontend** as `VITE_CLIENT_API_TOKEN` — for `/api/v1/*` and `POST /mpesa/stk-push` / `POST /mpesa/simulate` when the API enforces this. |
+| **`MPESA_WEBHOOK_TOKEN`** | **Backend only** — for `POST /mpesa/webhook` (custom JSON webhook), not Daraja STK/C2B callbacks. |
+
+**Summary:** `JWT_SECRET_KEY` = backend only. Tokens that the script also echoes as `VITE_*` = backend **and** frontend with the same values.
 
 ## 2) Fill required provider credentials in `.env`
 
@@ -36,8 +41,11 @@ Open `.env` and set/update:
 Then paste the generated values:
 
 - `ADMIN_API_TOKEN`
+- **`JWT_SECRET_KEY`**
 - `MPESA_WEBHOOK_TOKEN`
 - `CLIENT_API_TOKEN`
+
+In production, `APP_ENV=production` requires non-default `ADMIN_API_TOKEN` and **`JWT_SECRET_KEY`** (do not use the dev placeholder).
 
 ## 3) Where to add callback URLs
 

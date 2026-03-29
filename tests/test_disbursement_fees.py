@@ -13,10 +13,10 @@ from app.services.disbursement_fees import (
 def test_default_bands_cover_ranges():
     bands = parse_fee_bands_json("")
     assert len(bands) >= 1
-    assert disbursement_fee_for_amount(50.0) == 5
-    assert disbursement_fee_for_amount(100.0) == 5
-    assert disbursement_fee_for_amount(200.0) == 15
-    assert disbursement_fee_for_amount(600.0) == 25
+    assert disbursement_fee_for_amount(50.0, bands=bands) == 5
+    assert disbursement_fee_for_amount(100.0, bands=bands) == 5
+    assert disbursement_fee_for_amount(200.0, bands=bands) == 15
+    assert disbursement_fee_for_amount(600.0, bands=bands) == 25
 
 
 def test_net_skip_non_positive():

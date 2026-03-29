@@ -1,15 +1,19 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { apiFetch } from '$lib/api';
+    import { toast } from '$lib/toast';
+    import type { AdminUser } from '$lib/types';
+    import { getUserMessage } from '$lib/userMessage';
 
-    let users = $state([]);
+    let users = $state<AdminUser[]>([]);
     let loading = $state(true);
 
     onMount(async () => {
         try {
             users = await apiFetch('/admin/users');
+            toast.success('Users list updated.');
         } catch (err) {
-            console.error('Failed to fetch users:', err);
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }

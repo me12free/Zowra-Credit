@@ -1,15 +1,19 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { apiFetch } from '$lib/api';
+    import { toast } from '$lib/toast';
+    import type { AdminPayment } from '$lib/types';
+    import { getUserMessage } from '$lib/userMessage';
 
-    let payments = $state([]);
+    let payments = $state<AdminPayment[]>([]);
     let loading = $state(true);
 
     onMount(async () => {
         try {
             payments = await apiFetch('/admin/payments');
+            toast.success('Transactions loaded.');
         } catch (err) {
-            console.error('Failed to fetch payments:', err);
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }

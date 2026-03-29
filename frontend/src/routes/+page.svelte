@@ -1,6 +1,8 @@
 <script lang="ts">
     import { onMount } from 'svelte';
     import { apiFetch, BASE_URL } from '$lib/api';
+    import { toast } from '$lib/toast';
+    import { getUserMessage } from '$lib/userMessage';
 
     let summary = $state({
         total_users: 0,
@@ -20,15 +22,17 @@
     let statusColor = $state('text-slate-500');
 
     onMount(async () => {
+        let summaryFailed = false;
         try {
             summary = await apiFetch('/admin/summary');
+            toast.success('Dashboard loaded.');
         } catch (err) {
-            console.error('Failed to fetch summary:', err);
+            summaryFailed = true;
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }
 
-        // Check server health
         try {
             const res = await fetch(`${BASE_URL}/health`);
             if (res.ok) {
@@ -41,6 +45,9 @@
         } catch (err) {
             serverStatus = 'OFFLINE';
             statusColor = 'text-red-600';
+            if (!summaryFailed) {
+                toast.error(getUserMessage(err));
+            }
         }
     });
 

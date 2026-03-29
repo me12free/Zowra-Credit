@@ -35,6 +35,8 @@ class Settings:
     app_env: str = os.getenv("APP_ENV", "development")
     log_level: str = os.getenv("LOG_LEVEL", "INFO")
     admin_api_token: str = os.getenv("ADMIN_API_TOKEN", "change-me-admin-token")
+    # HS256 signing for `/auth/*` JWTs — must be strong and unique (not `ADMIN_API_TOKEN`)
+    jwt_secret_key: str = os.getenv("JWT_SECRET_KEY", "dev-jwt-secret-change-me")
     mpesa_webhook_token: str = os.getenv("MPESA_WEBHOOK_TOKEN", "")
     # Frontend / mobile apps: send as X-Client-Token or Authorization: Bearer
     client_api_token: str = os.getenv("CLIENT_API_TOKEN", "")
@@ -88,3 +90,8 @@ if not settings.zowra_testing and not _db.startswith("postgresql"):
 
 if settings.app_env.lower() == "production" and secrets.compare_digest(settings.admin_api_token, "change-me-admin-token"):
     raise ValueError("ADMIN_API_TOKEN must be changed in production.")
+
+if settings.app_env.lower() == "production" and secrets.compare_digest(
+    settings.jwt_secret_key, "dev-jwt-secret-change-me"
+):
+    raise ValueError("JWT_SECRET_KEY must be set to a strong random value in production.")

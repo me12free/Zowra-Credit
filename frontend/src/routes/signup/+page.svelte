@@ -2,23 +2,29 @@
     import { apiFetch } from '$lib/api';
     import { token } from '$lib/auth';
     import { goto } from '$app/navigation';
+    import { toast } from '$lib/toast';
+    import { getUserMessage } from '$lib/userMessage';
 
     let fullName = $state('');
     let email = $state('');
     let phone = $state('');
     let password = $state('');
     let confirmPassword = $state('');
-    let error = $state('');
+    let showPassword = $state(false);
+    let showConfirmPassword = $state(false);
     let loading = $state(false);
 
     async function handleSignup(e: SubmitEvent) {
         e.preventDefault();
         if (password !== confirmPassword) {
-            error = 'Passwords do not match';
+            toast.error('Passwords do not match.');
+            return;
+        }
+        if (password.length < 8) {
+            toast.error('Password must be at least 8 characters.');
             return;
         }
         loading = true;
-        error = '';
         try {
             const data = await apiFetch('/auth/signup', {
                 method: 'POST',
@@ -30,9 +36,10 @@
                 })
             });
             token.set(data.access_token);
+            toast.success("Account created — you're signed in.");
             goto('/');
-        } catch (err: any) {
-            error = err.message;
+        } catch (err) {
+            toast.error(getUserMessage(err));
         } finally {
             loading = false;
         }
@@ -57,17 +64,14 @@
             <!-- Signup Form -->
             <div class="w-full bg-white rounded-2xl p-8 shadow-[0_8px_30px_rgb(0,0,0,0.04)] border border-slate-100">
                 <form onsubmit={handleSignup} class="space-y-5">
-                    {#if error}
-                        <div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm font-medium border border-red-100">
-                            {error}
-                        </div>
-                    {/if}
-
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Full Name</label>
+                    <label class="block space-y-1.5">
+                        <span class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Full Name</span>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">person</span>
+                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors" aria-hidden="true">person</span>
                             <input 
+                                id="signup-fullname"
+                                name="full_name"
+                                autocomplete="name"
                                 bind:value={fullName}
                                 required
                                 class="w-full pl-12 pr-4 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
@@ -75,13 +79,16 @@
                                 type="text"
                             />
                         </div>
-                    </div>
+                    </label>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Email Address</label>
+                    <label class="block space-y-1.5">
+                        <span class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Email Address</span>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">mail</span>
+                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors" aria-hidden="true">mail</span>
                             <input 
+                                id="signup-email"
+                                name="email"
+                                autocomplete="email"
                                 bind:value={email}
                                 required
                                 class="w-full pl-12 pr-4 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
@@ -89,13 +96,16 @@
                                 type="email"
                             />
                         </div>
-                    </div>
+                    </label>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Phone Number</label>
+                    <label class="block space-y-1.5">
+                        <span class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Phone Number</span>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">phone</span>
+                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors" aria-hidden="true">phone</span>
                             <input 
+                                id="signup-phone"
+                                name="phone"
+                                autocomplete="tel"
                                 bind:value={phone}
                                 required
                                 class="w-full pl-12 pr-4 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
@@ -103,35 +113,65 @@
                                 type="text"
                             />
                         </div>
-                    </div>
+                    </label>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Password</label>
+                    <label class="block space-y-1.5">
+                        <span class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Password</span>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">lock</span>
+                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors pointer-events-none" aria-hidden="true">lock</span>
                             <input 
+                                id="signup-password"
+                                name="password"
+                                autocomplete="new-password"
                                 bind:value={password}
+                                minlength="8"
+                                maxlength="128"
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
+                                class="w-full pl-12 pr-12 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
                                 placeholder="••••••••" 
-                                type="password"
+                                type={showPassword ? 'text' : 'password'}
                             />
+                            <button
+                                type="button"
+                                class="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-[#0058be] hover:bg-blue-500/5 transition-colors"
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                onclick={() => (showPassword = !showPassword)}
+                            >
+                                <span class="material-symbols-outlined text-xl" aria-hidden="true">
+                                    {showPassword ? 'visibility_off' : 'visibility'}
+                                </span>
+                            </button>
                         </div>
-                    </div>
+                    </label>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Confirm Password</label>
+                    <label class="block space-y-1.5">
+                        <span class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Confirm Password</span>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors">shield</span>
+                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-[#0058be] transition-colors pointer-events-none" aria-hidden="true">shield</span>
                             <input 
+                                id="signup-password-confirm"
+                                name="confirm_password"
+                                autocomplete="new-password"
                                 bind:value={confirmPassword}
+                                minlength="8"
+                                maxlength="128"
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
+                                class="w-full pl-12 pr-12 py-3.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500/10 focus:border-blue-500/40 text-slate-900 transition-all font-medium placeholder:text-slate-500" 
                                 placeholder="••••••••" 
-                                type="password"
+                                type={showConfirmPassword ? 'text' : 'password'}
                             />
+                            <button
+                                type="button"
+                                class="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-[#0058be] hover:bg-blue-500/5 transition-colors"
+                                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                                onclick={() => (showConfirmPassword = !showConfirmPassword)}
+                            >
+                                <span class="material-symbols-outlined text-xl" aria-hidden="true">
+                                    {showConfirmPassword ? 'visibility_off' : 'visibility'}
+                                </span>
+                            </button>
                         </div>
-                    </div>
+                    </label>
 
                     <button 
                         type="submit"
