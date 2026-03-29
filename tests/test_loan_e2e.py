@@ -8,6 +8,8 @@ from app.services.loan_service import (
     confirm_loan_by_signature,
     create_loan,
     get_user_dashboard_summary,
+    list_pending_incoming_for_borrower,
+    min_partial_repayment_kes,
     repay_loan,
 )
 from app.services.ussd_service import handle_ussd
@@ -70,7 +72,7 @@ def test_signature_does_not_close_micro_loan(db_session):
     updated = confirm_loan_by_signature(
         db_session,
         borrower_phone="254722222222",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-MICRO",
         loan_id=loan.id,
     )
@@ -92,7 +94,7 @@ def test_confirm_signature_sets_maturity_and_metrics(db_session):
     updated = confirm_loan_by_signature(
         db_session,
         borrower_phone="254722222222",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-001",
         loan_id=loan.id,
     )
@@ -110,6 +112,39 @@ def test_confirm_signature_sets_maturity_and_metrics(db_session):
     assert m["is_overdue"] is False
 
 
+def test_min_partial_repay_percent_caps_at_remaining_balance(db_session):
+    """Floor is % of principal; if balance is below that floor, min = full balance."""
+    loan = create_loan(
+        db_session,
+        lender_phone="254711111111",
+        borrower_phone="254722222222",
+        amount=1000.0,
+        interest_rate_percent=0.0,
+        repayment_period_days=30,
+    )
+    confirm_loan_by_signature(
+        db_session,
+        borrower_phone="254722222222",
+        amount=float(settings.consent_fee_kes),
+        mpesa_ref="SIG-MINP",
+        loan_id=loan.id,
+    )
+    db_session.refresh(loan)
+    repay_loan(
+        db_session,
+        loan_id=loan.id,
+        payer_phone="254722222222",
+        amount=970.0,
+        mpesa_ref="PAY-MINP-1",
+    )
+    db_session.refresh(loan)
+    assert abs(float(loan.balance) - 30.0) < 0.05
+    bal = float(loan.balance)
+    pct = float(settings.min_partial_repay_percent_of_principal)
+    floor = 1000.0 * (pct / 100.0) if pct > 0 else 1.0
+    assert min_partial_repayment_kes(loan) == round(min(bal, floor), 2)
+
+
 def test_partial_then_full_repay(db_session):
     loan = create_loan(
         db_session,
@@ -122,7 +157,7 @@ def test_partial_then_full_repay(db_session):
     confirm_loan_by_signature(
         db_session,
         borrower_phone="254722222222",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-002",
         loan_id=loan.id,
     )
@@ -161,7 +196,7 @@ def test_dashboard_overdue_count(db_session):
     confirm_loan_by_signature(
         db_session,
         borrower_phone="254733333333",
-        amount=1.0,
+        amount=float(settings.consent_fee_kes),
         mpesa_ref="SIG-003",
         loan_id=loan.id,
     )
@@ -190,25 +225,66 @@ def test_ussd_my_loans_pagination_and_newest_first(db_session):
             interest_rate_percent=0.0,
             repayment_period_days=30,
         )
-    body, _ = handle_ussd(lender, "2", db_session)
-    assert "1-3/4" in body
+    body, _, _ = handle_ussd(lender, "2*1", db_session)
+    assert "Loans I Gave" in body
     assert "More" in body
-    body2, _ = handle_ussd(lender, "2*4", db_session)
-    assert "4-4/4" in body2
+    body2, _, _ = handle_ussd(lender, "2*1*4", db_session)
+    assert "Loans I Gave" in body2
     assert "More" not in body2
+    assert "100" in body2.replace(" ", "")
 
 
-def test_ussd_create_five_step_queues_stk(db_session):
-    text = "1*254722222222*1000*5*30"
-    body, stk = handle_ussd("254711111111", text, db_session)
+def test_ussd_create_five_step_defers_stk(db_session):
+    """Create stores pending; borrower signs consent from menu 4 Requests only."""
+    text = "1*254722222222*1000*5*30*1"
+    body, stk, _ = handle_ussd("254711111111", text, db_session)
     assert body.startswith("END ")
-    assert len(stk) == 1
+    assert len(stk) == 0
     from app.models.loan import Loan
 
-    row = db_session.query(Loan).filter(Loan.id == stk[0]).first()
+    row = (
+        db_session.query(Loan)
+        .filter(Loan.lender_phone == "254711111111", Loan.borrower_phone == "254722222222")
+        .order_by(Loan.id.desc())
+        .first()
+    )
     assert row is not None
     assert row.repayment_period_days == 30
     assert row.interest_rate_percent == min(5.0, settings.max_interest_rate_percent)
+    assert row.status == "pending"
+
+
+def test_ussd_requests_accept_queues_stk(db_session):
+    create_loan(
+        db_session,
+        lender_phone="254711111111",
+        borrower_phone="254722222222",
+        amount=500.0,
+        interest_rate_percent=10.0,
+        repayment_period_days=30,
+    )
+    pending = list_pending_incoming_for_borrower(db_session, "254722222222")
+    assert len(pending) == 1
+    body, stk, _ = handle_ussd("254722222222", "4*1*1*1", db_session)
+    assert body.startswith("END ")
+    assert len(stk) == 1
+    assert stk[0] == pending[0].id
+
+
+def test_ussd_requests_reject(db_session):
+    loan = create_loan(
+        db_session,
+        lender_phone="254711111111",
+        borrower_phone="254722222222",
+        amount=300.0,
+        interest_rate_percent=0.0,
+        repayment_period_days=14,
+    )
+    body, stk, _ = handle_ussd("254722222222", "4*1*2*1", db_session)
+    assert "declined" in body.lower()
+    assert len(stk) == 0
+    db_session.refresh(loan)
+    assert loan.status == "rejected"
 
 
 def test_api_loan_includes_metrics(client):
@@ -229,6 +305,72 @@ def test_api_loan_includes_metrics(client):
     data = gr.json()
     assert data["metrics"]["repayment_period_days"] == 21
     assert "balance" in data["metrics"]
+
+
+def test_ussd_my_loans_list_shows_outstanding_after_partial_repay(db_session):
+    """Principal stays fixed in DB; list line must show remaining balance after partial pay."""
+    lender = "254788888801"
+    borrower = "254788888802"
+    loan = create_loan(
+        db_session,
+        lender_phone=lender,
+        borrower_phone=borrower,
+        amount=1000.0,
+        interest_rate_percent=0.0,
+        repayment_period_days=30,
+    )
+    confirm_loan_by_signature(
+        db_session,
+        borrower_phone=borrower,
+        amount=float(settings.consent_fee_kes),
+        mpesa_ref="SIG-PARTIAL-LIST",
+        loan_id=loan.id,
+    )
+    db_session.refresh(loan)
+    repay_loan(
+        db_session,
+        loan_id=loan.id,
+        payer_phone=borrower,
+        amount=400.0,
+        mpesa_ref="REP-PARTIAL-LIST",
+    )
+    db_session.refresh(loan)
+    assert abs(float(loan.balance) - 600.0) < 0.05
+    body, _, _ = handle_ussd(borrower, "2*2", db_session)
+    assert "600" in body.replace(" ", "")
+
+
+def test_ussd_menu3_repay_queues_repayment_stk(db_session):
+    """Menu 3: pick loan, pay full → queues repayment STK (loan_id, amount)."""
+    create_loan(
+        db_session,
+        lender_phone="254711111111",
+        borrower_phone="254722222222",
+        amount=500.0,
+        interest_rate_percent=0.0,
+        repayment_period_days=30,
+    )
+    from app.models.loan import Loan
+
+    loan = (
+        db_session.query(Loan)
+        .filter(Loan.borrower_phone == "254722222222")
+        .order_by(Loan.id.desc())
+        .first()
+    )
+    confirm_loan_by_signature(
+        db_session,
+        borrower_phone="254722222222",
+        amount=float(settings.consent_fee_kes),
+        mpesa_ref="SIG-M3",
+        loan_id=loan.id,
+    )
+    db_session.refresh(loan)
+    body, _, repay = handle_ussd("254722222222", "3*1*1*1", db_session)
+    assert "M-Pesa" in body or "PIN" in body
+    assert len(repay) == 1
+    assert repay[0][0] == loan.id
+    assert repay[0][1] == loan.balance
 
 
 def test_api_invalid_repayment_period_rejected(client):

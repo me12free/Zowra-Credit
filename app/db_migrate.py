@@ -67,3 +67,83 @@ def run_migrations(engine: Engine) -> None:
                 text("ALTER TABLE loans ADD COLUMN maturity_date TIMESTAMP WITH TIME ZONE")
             )
             logger.info("Migration: added loans.maturity_date")
+        if "rejected_at" not in cols:
+            conn.execute(
+                text("ALTER TABLE loans ADD COLUMN rejected_at TIMESTAMP WITH TIME ZONE")
+            )
+            logger.info("Migration: added loans.rejected_at")
+
+        insp = inspect(conn)
+        if insp.has_table("users"):
+            ucols = {c["name"] for c in insp.get_columns("users")}
+            if "email" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN email VARCHAR(255)"))
+                conn.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email_unique "
+                        "ON users (email) WHERE email IS NOT NULL"
+                    )
+                )
+                logger.info("Migration: added users.email")
+
+            ucols = {c["name"] for c in insp.get_columns("users")}
+            if "full_name" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN full_name VARCHAR(255)"))
+                logger.info("Migration: added users.full_name")
+            if "hashed_password" not in ucols:
+                conn.execute(text("ALTER TABLE users ADD COLUMN hashed_password VARCHAR(255)"))
+                logger.info("Migration: added users.hashed_password")
+            if "role" not in ucols:
+                conn.execute(
+                    text(
+                        "ALTER TABLE users ADD COLUMN role VARCHAR(20) NOT NULL DEFAULT 'farmer'"
+                    )
+                )
+                logger.info("Migration: added users.role")
+
+        insp = inspect(conn)
+        if not insp.has_table("disbursement_jobs"):
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE disbursement_jobs (
+                        id SERIAL PRIMARY KEY,
+                        loan_id INTEGER NOT NULL REFERENCES loans(id),
+                        payment_id INTEGER NOT NULL UNIQUE REFERENCES payments(id),
+                        gross_amount DOUBLE PRECISION NOT NULL,
+                        fee_kes INTEGER NOT NULL,
+                        net_amount INTEGER NOT NULL,
+                        lender_phone VARCHAR(15) NOT NULL,
+                        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+                        skip_reason VARCHAR(64),
+                        mpesa_conversation_id VARCHAR(64),
+                        error_message TEXT,
+                        retry_count INTEGER NOT NULL DEFAULT 0,
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(text("CREATE INDEX ix_disbursement_jobs_loan_id ON disbursement_jobs (loan_id)"))
+            conn.execute(text("CREATE INDEX ix_disbursement_jobs_status ON disbursement_jobs (status)"))
+            logger.info("Migration: created disbursement_jobs")
+
+        insp = inspect(conn)
+        if not insp.has_table("stk_checkout_sessions"):
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE stk_checkout_sessions (
+                        id SERIAL PRIMARY KEY,
+                        checkout_request_id VARCHAR(128) NOT NULL UNIQUE,
+                        loan_id INTEGER NOT NULL REFERENCES loans(id),
+                        purpose VARCHAR(20) NOT NULL,
+                        expected_amount DOUBLE PRECISION,
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+                    )
+                    """
+                )
+            )
+            conn.execute(text("CREATE INDEX ix_stk_checkout_sessions_loan_id ON stk_checkout_sessions (loan_id)"))
+            logger.info("Migration: created stk_checkout_sessions")

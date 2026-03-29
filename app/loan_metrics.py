@@ -39,4 +39,5 @@ def loan_lifecycle_metrics(loan: Loan) -> dict[str, Any]:
         "status": loan.status,
         "confirmed_at": loan.confirmed_at.isoformat() if loan.confirmed_at else None,
         "repaid_at": loan.repaid_at.isoformat() if loan.repaid_at else None,
+        "rejected_at": loan.rejected_at.isoformat() if getattr(loan, "rejected_at", None) else None,
     }

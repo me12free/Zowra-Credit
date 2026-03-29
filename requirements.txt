@@ -8,3 +8,7 @@ pydantic
 python-multipart
 pytest
 httpx
+resend
+passlib[bcrypt]
+python-jose[cryptography]
+pydantic[email]

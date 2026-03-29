@@ -33,3 +33,8 @@ Thumbs.db
 
 # Docker
 postgres_data/
+FE/
+FE.md
+
+# Internal development / muse — not for publication (keep locally; never commit)
+TODO_AND_E2E_FLOW.md

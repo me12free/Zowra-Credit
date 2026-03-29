@@ -127,6 +127,16 @@ def _zowra_ref_from_payload_blob(payload: dict[str, Any]) -> str:
     return f"ZOWRA-{m.group(1)}" if m else ""
 
 
+def _loan_ref_from_payload_blob(payload: dict[str, Any]) -> str:
+    """Same idea as ZOWRA: sandbox callbacks sometimes omit Item AccountReference but LOAN-{id} appears in raw JSON."""
+    try:
+        blob = json.dumps(payload, default=str)
+    except TypeError:
+        blob = str(payload)
+    m = re.search(r"LOAN-?(\d+)", blob, re.IGNORECASE)
+    return f"LOAN-{m.group(1)}" if m else ""
+
+
 def extract_stk_callback_fields(payload: dict[str, Any]) -> dict[str, Any]:
     stk_callback = payload.get("Body", {}).get("stkCallback", {})
     metadata_items = stk_callback.get("CallbackMetadata", {}).get("Item", []) or []
@@ -149,6 +159,8 @@ def extract_stk_callback_fields(payload: dict[str, Any]) -> dict[str, Any]:
         account_ref = str(account_ref).strip()
     if not account_ref:
         account_ref = _zowra_ref_from_payload_blob(payload)
+    if not account_ref:
+        account_ref = _loan_ref_from_payload_blob(payload)
 
     return {
         "phone": normalize_phone(str(phone)) if phone else None,
@@ -316,7 +328,7 @@ def send_loan_acceptance_stk(loan: "Loan") -> dict[str, Any]:
 
     Uses ZOWRA-{id} (not LOAN-{id}) so callbacks route to signature confirmation, not repayment.
     **Safaricom controls the on-phone STK text** (Paybill business name + amount + account ref).
-    TransactionDesc is short and often not shown as a full sentence — see docs/LOAN_AND_CONSENT_FLOW.md §9.
+    TransactionDesc is short and often not shown as a full sentence — see docs/REFERENCE.md §1 (M-Pesa phone UI).
     """
     from app.services.loan_acceptance_copy import consent_stk_charge_shillings, consent_stk_log_line, stk_transaction_desc
 
@@ -338,3 +350,73 @@ def send_loan_acceptance_stk(loan: "Loan") -> dict[str, Any]:
         account_reference=f"ZOWRA-{loan.id}",
         transaction_desc=desc,
     )
+
+
+def _repay_desc(loan_id: int) -> str:
+    from app.services.loan_acceptance_copy import MPESA_STK_TRANSACTION_DESC_MAX_LEN
+
+    tail = str(int(loan_id))[-6:]
+    s = f"Zowra R{tail}"
+    return s[:MPESA_STK_TRANSACTION_DESC_MAX_LEN]
+
+
+def send_repayment_stk(loan: "Loan", amount_kes: float) -> dict[str, Any]:
+    """STK Push for loan repayment — AccountReference LOAN-{id} routes callback to repay_loan."""
+    desc = _repay_desc(int(loan.id))
+    amt = max(1, int(round(float(amount_kes))))
+    logger.info(
+        "Repayment STK loan_id=%s borrower=%s amount=%s",
+        loan.id,
+        loan.borrower_phone,
+        amt,
+    )
+    return stk_push(
+        phone=loan.borrower_phone,
+        amount=float(amt),
+        account_reference=f"LOAN-{loan.id}",
+        transaction_desc=desc,
+    )
+
+
+def b2c_payment_request(phone: str, amount_kes: int, remarks: str) -> dict[str, Any]:
+    """Business Payment (B2C) to lender phone. Requires MPESA_B2C_SECURITY_CREDENTIAL and initiator."""
+    s = settings
+    url = s.mpesa_b2c_url
+    base = s.base_url.rstrip("/")
+    timeout_url = s.mpesa_b2c_queue_timeout_url or f"{base}/mpesa/b2c/queue-timeout"
+    result_url = s.mpesa_b2c_result_url or f"{base}/mpesa/b2c/result"
+    token = get_access_token()
+    payload = {
+        "InitiatorName": s.mpesa_initiator_name,
+        "SecurityCredential": s.mpesa_b2c_security_credential,
+        "CommandID": s.mpesa_b2c_command_id,
+        "Amount": str(int(amount_kes)),
+        "PartyA": s.mpesa_shortcode,
+        "PartyB": normalize_phone(phone),
+        "Remarks": (remarks or "Zowra payout")[:100],
+        "QueueTimeOutURL": timeout_url,
+        "ResultURL": result_url,
+        "Occasion": (remarks or "Zowra")[:100],
+    }
+    logger.info(
+        "B2C request PartyB=%s Amount=%s",
+        payload["PartyB"],
+        payload["Amount"],
+    )
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+    response = requests.post(url, json=payload, headers=headers, timeout=45)
+    raw_text = response.text[:4000]
+    if response.ok:
+        try:
+            data = response.json()
+        except ValueError:
+            raise DarajaRequestError(response.status_code, raw_text, step="b2c_non_json")
+        rc = data.get("ResponseCode")
+        if rc not in (0, "0", None):
+            raise DarajaRequestError(response.status_code, data, step="b2c_business_error")
+        return data
+    try:
+        body: Any = response.json()
+    except ValueError:
+        body = raw_text
+    raise DarajaRequestError(response.status_code, body, step="b2c_http_error")

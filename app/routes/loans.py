@@ -1,7 +1,6 @@
 import logging
 from uuid import uuid4
 
-import requests
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -20,7 +19,6 @@ from app.services.loan_service import (
     list_repayable_loans_for_borrower,
     repay_loan,
 )
-from app.services.mpesa_service import DarajaRequestError, send_loan_acceptance_stk
 from app.utils.validators import (
     normalize_phone,
     parse_amount,
@@ -139,30 +137,17 @@ def create_loan_record(payload: dict, db: Session = Depends(get_db)) -> dict:
         interest_rate_percent=ir,
         repayment_period_days=rp,
     )
-    stk_sent = False
-    try:
-        send_loan_acceptance_stk(loan)
-        stk_sent = True
-    except DarajaRequestError as exc:
-        logger.warning(
-            "Acceptance STK skipped after loan create: daraja_step=%s status=%s body=%r",
-            getattr(exc, "step", "?"),
-            exc.status_code,
-            exc.body,
-        )
-    except requests.RequestException as exc:
-        logger.warning("Acceptance STK failed after loan create (network/upstream): %s", exc)
     fee = consent_stk_charge_shillings(settings.consent_fee_kes)
     return {
         "message": (
-            f"Loan offer created (pending). Borrower must complete consent STK KES {fee} "
-            "(seals agreement only; not a repayment). Debt applies after successful PIN."
+            f"Loan offer created (pending). Borrower reviews in USSD menu 4 (Requests), "
+            f"then pays consent fee KES {fee} on M-Pesa to sign. Debt applies after PIN."
         ),
         "loan_id": loan.id,
         "status": loan.status,
         "consent_fee_kes_charged": fee,
         "borrower_offer_summary": consent_stk_log_line(loan, consent_fee_kes=settings.consent_fee_kes),
-        "borrower_acceptance_stk_sent": stk_sent,
+        "borrower_acceptance_stk_sent": False,
     }
 
 

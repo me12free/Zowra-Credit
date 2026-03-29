@@ -23,6 +23,7 @@ class Loan(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
     repaid_at = Column(DateTime(timezone=True), nullable=True)
+    rejected_at = Column(DateTime(timezone=True), nullable=True)  # borrower declined pending offer
 
     lender = relationship("User", back_populates="loans_as_lender", foreign_keys=[lender_id])
     borrower = relationship("User", back_populates="loans_as_borrower", foreign_keys=[borrower_id])
