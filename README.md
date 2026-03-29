@@ -64,22 +64,34 @@ Assets live in [`frontend/assets/`](frontend/assets/) (see [docs/screenshots/REA
 
 | # | Feature |
 |---|--------|
-| 1 | USSD main menu (Give a Loan / My Loans / Repay / Loan Requests) |
-| 2 | Loan Requests / pending offers |
-| 3 | My Loans (Loans I Gave / Owe) |
-| 4 | Repay a Loan |
-| 5 | Web dashboard (add when ready) |
-| 6 | Swagger `/docs` or repayment log (optional) |
+| 1 | USSD main menu |
+| 2 | USSD — Give a Loan |
+| 3 | USSD — My Loans |
+| 4 | USSD — Repay |
+| 5 | USSD — Loan Requests |
+| 6–10 | Web admin dashboard (samples) |
 
-**Preview**
+**Preview** — image links must match real filenames under [`frontend/assets/`](frontend/assets/). *Loan requests* is **`05-ussd-requests.png`** (a broken `02-ussd-requests.png` link will not render on GitHub.)
 
 ![USSD — main menu](frontend/assets/01-ussd-main.png)
 
-![USSD — loan requests](frontend/assets/02-ussd-requests.png)
+![USSD — Give a Loan](frontend/assets/02-ussd-give-loan.png)
 
 ![USSD — my loans](frontend/assets/03-ussd-my-loans.png)
 
 ![USSD — repay](frontend/assets/04-ussd-repay.png)
+
+![USSD — loan requests](frontend/assets/05-ussd-requests.png)
+
+![Web admin dashboard — sample 1](frontend/assets/admindash1.png)
+
+![Web admin dashboard — sample 2](frontend/assets/admindash2.png)
+
+![Web admin dashboard — sample 3](frontend/assets/admindash3.png)
+
+![Web admin dashboard — sample 4](frontend/assets/admindash4.png)
+
+![Web admin dashboard — sample 5](frontend/assets/admindash5.png)
 
 ---
 
@@ -105,17 +117,6 @@ Use **Kenya-format MSISDNs** (`2547…`). Replace with numbers registered in **A
 | **Default web admin** | Email `admin@zowra.com` / password from `DEFAULT_ADMIN_PASSWORD` | Seeded when `SEED_DEFAULT_ADMIN` is on (see [QUICKSTART.md](QUICKSTART.md)); sign in at web **`/login`** |
 
 **Sandbox M-Pesa:** use [Safaricom Daraja test credentials](https://developer.safaricom.co.ke/) and test numbers in your app. **Do not commit** real secrets—use `.env` locally.
-
----
-
-## Team & collaboration
-
-| Name | GitHub |
-|------|--------|
-| James | [@jgatheru-xbt](https://github.com/jgatheru-xbt) |
-| Salome | [@SalomeGitau83](https://github.com/SalomeGitau83) |
-| Timothy | [@T007-tim](https://github.com/T007-tim) |
-| John | [@me12free](https://github.com/me12free) |
 
 ---
 
@@ -257,3 +258,14 @@ Interactive: `/docs`
 - **No secrets** in code; configuration via `.env`.
 - **Idempotent** M-Pesa refs where applicable; ledger reconcile helper for drift.
 - Run tests: `pytest tests/`
+
+---
+
+## Team & collaboration
+
+| Name | GitHub |
+|------|--------|
+| James | [@jgatheru-xbt](https://github.com/jgatheru-xbt) |
+| Salome | [@SalomeGitau83](https://github.com/SalomeGitau83) |
+| Timothy | [@T007-tim](https://github.com/T007-tim) |
+| John | [@me12free](https://github.com/me12free) |
