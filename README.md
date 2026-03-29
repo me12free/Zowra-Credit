@@ -71,7 +71,7 @@ Assets live in [`frontend/assets/`](frontend/assets/) (see [docs/screenshots/REA
 | 5 | USSD — Loan Requests |
 | 6–10 | Web admin dashboard (samples) |
 
-**Preview** — image links must match real filenames under [`frontend/assets/`](frontend/assets/). *Loan requests* is **`05-ussd-requests.png`** (a broken `02-ussd-requests.png` link will not render on GitHub.)
+**Preview** — images from [https://developers.africastalking.com/simulator] and local admin web dashboard
 
 ![USSD — main menu](frontend/assets/01-ussd-main.png)
 
@@ -95,7 +95,7 @@ Assets live in [`frontend/assets/`](frontend/assets/) (see [docs/screenshots/REA
 
 ---
 
-## Public demo (optional)
+## Public demo (TODO)
 
 | Resource | Link |
 |----------|------|
