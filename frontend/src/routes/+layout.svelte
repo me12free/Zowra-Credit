@@ -39,25 +39,34 @@
 {#if isAuthPage}
     {@render children()}
 {:else}
-    <div class="flex min-h-screen bg-brand-bg font-body text-brand-dark">
+    <div class="flex min-h-screen bg-white font-body text-brand-neutral">
         <!-- SideNavBar -->
-        <aside class="h-screen w-64 fixed left-0 top-0 bg-brand-dark flex flex-col py-8 z-50 border-r border-white/5">
+        <aside
+            class="h-screen w-64 fixed left-0 top-0 z-50 flex flex-col border-r border-white/10 bg-brand-sidebar py-8"
+        >
             <div class="px-7 mb-10">
-                <h1 class="text-xl font-extrabold tracking-tight text-white font-headline">Zowra Credits</h1>
-                <p class="text-[10px] text-brand-primary-light font-label tracking-[0.2em] mt-1.5 uppercase font-bold">Systems v1.0</p>
+                <img
+                    src="/logo_no_backg.png"
+                    alt="Zowra Credits"
+                    class="h-14 w-auto max-w-[min(100%,17rem)] object-contain object-left sm:h-[3.75rem]"
+                    width="272"
+                    height="60"
+                />
             </div>
-            
+
             <nav class="flex-1 space-y-2 px-3">
                 {#each menuItems as item}
-                    <a 
-                        href={item.href} 
-                        class="group relative flex items-center rounded-lg px-4 py-3.5 transition-all duration-200 
-                        {$page.url.pathname === item.href ? 'bg-brand-success font-bold text-white shadow-lg shadow-brand-success/50' : 'font-semibold text-slate-200 hover:bg-white/10 hover:text-white'}"
+                    <a
+                        href={item.href}
+                        class="group relative flex items-center rounded-lg px-4 py-3.5 transition-all duration-200 {$page.url.pathname === item.href
+                            ? 'bg-brand-primary font-bold text-white'
+                            : 'font-semibold text-slate-300 hover:bg-white/10 hover:text-white'}"
                     >
-                        {#if $page.url.pathname === item.href}
-                            <span class="absolute left-0 top-0 h-full w-1 rounded-r-lg bg-brand-accent"></span>
-                        {/if}
-                        <span class="material-symbols-outlined mr-3 text-xl { $page.url.pathname === item.href ? 'fill-1' : 'group-hover:scale-110 transition-transform'}">
+                        <span
+                            class="material-symbols-outlined mr-3 text-xl {$page.url.pathname === item.href
+                                ? 'fill-1'
+                                : 'group-hover:scale-110 transition-transform'}"
+                        >
                             {item.icon}
                         </span>
                         <span class="font-label text-xs uppercase tracking-widest">{item.name}</span>
@@ -66,11 +75,16 @@
             </nav>
 
             <div class="px-4 mt-auto">
-                <div class="flex items-center space-x-3 p-4 rounded-xl bg-white/5 border border-white/10">
-                    <img alt="Admin User Avatar" class="w-10 h-10 rounded-full object-cover ring-2 ring-brand-primary/50" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCOrAp534bAWiW5VwwpKjEjj7oVXY9EUp3nrmLoAA2ZAgiRkyRtB8HDWpydbln1lqByeVG1uNxL0Xlwksqn1XRmwI2bT4JDPlu0irw4VwlUiNhC0htYNNFehiA6N5H5YDHarx79uJsoJP98_FCjnzC-np-r9bLGLq1oFVuTZ1mOhhNKWW5pC0hD2BtEXl_Ead-N5teqBfcnWam98vU_yWHHW5g-erpqXgZ0A">
+                <div class="flex items-center space-x-3 rounded-xl border border-white/10 bg-white/5 p-4">
+                    <div
+                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/10 ring-2 ring-brand-primary/30"
+                        aria-hidden="true"
+                    >
+                        <span class="material-symbols-outlined fill-1 text-3xl text-white">account_circle</span>
+                    </div>
                     <div class="overflow-hidden">
-                        <p class="text-[12px] font-bold text-white truncate leading-tight">Admin User</p>
-                        <p class="text-[9px] text-brand-primary-light truncate font-bold tracking-wider uppercase">Super Admin</p>
+                        <p class="truncate text-[12px] font-bold leading-tight text-white">Admin User</p>
+                        <p class="truncate text-[9px] font-bold uppercase tracking-wider text-slate-400">Super Admin</p>
                     </div>
                 </div>
                 <button 
@@ -84,19 +98,30 @@
         </aside>
 
         <!-- TopNavBar -->
-        <header class="fixed top-0 right-0 w-[calc(100%-16rem)] h-16 bg-white/80 backdrop-blur-md flex items-center px-8 z-40 border-b border-brand-dark/10 justify-end">
+        <header
+            class="fixed top-0 right-0 z-40 flex h-16 w-[calc(100%-16rem)] items-center justify-end border-b border-brand-border bg-white/90 px-8 backdrop-blur-md"
+        >
             <div class="flex items-center space-x-6">
                 <div class="flex items-center space-x-2">
-                    <button class="p-2 text-slate-400 hover:text-brand-primary transition-colors bg-brand-bg rounded-lg hover:bg-brand-surface">
+                    <button
+                        type="button"
+                        class="rounded-lg border border-brand-primary-20 p-2 text-brand-neutral/60 transition-colors hover:bg-brand-primary-10 hover:text-brand-primary"
+                    >
                         <span class="material-symbols-outlined text-xl">help_outline</span>
                     </button>
-                    <button class="p-2 text-slate-400 hover:text-brand-primary transition-colors bg-brand-bg rounded-lg hover:bg-brand-surface">
+                    <button
+                        type="button"
+                        class="rounded-lg border border-brand-primary-20 p-2 text-brand-neutral/60 transition-colors hover:bg-brand-primary-10 hover:text-brand-primary"
+                    >
                         <span class="material-symbols-outlined text-xl">settings</span>
                     </button>
                 </div>
-                <div class="h-6 w-[1px] bg-slate-200"></div>
-                <button class="bg-gradient-to-br from-brand-primary to-brand-success text-white text-[10px] font-bold px-5 py-2.5 rounded-lg shadow-md shadow-brand-primary/20 hover:shadow-lg hover:shadow-brand-primary/30 transition-all flex items-center tracking-widest uppercase">
-                    <span class="material-symbols-outlined text-sm mr-2">admin_panel_settings</span> 
+                <div class="h-6 w-px bg-brand-border"></div>
+                <button
+                    type="button"
+                    class="flex items-center rounded-lg bg-brand-primary px-5 py-2.5 text-[10px] font-bold uppercase tracking-widest text-white shadow-[0_2px_12px_rgba(32,146,106,0.08)] transition-opacity hover:opacity-95"
+                >
+                    <span class="material-symbols-outlined mr-2 text-sm">admin_panel_settings</span>
                     Admin Panel
                 </button>
             </div>

@@ -8,6 +8,8 @@
     let phone = $state('');
     let password = $state('');
     let confirmPassword = $state('');
+    let showPassword = $state(false);
+    let showConfirmPassword = $state(false);
     let error = $state('');
     let loading = $state(false);
 
@@ -22,11 +24,11 @@
         try {
             const data = await apiFetch('/auth/signup', {
                 method: 'POST',
-                body: JSON.stringify({ 
-                    full_name: fullName, 
-                    email, 
+                body: JSON.stringify({
+                    full_name: fullName,
+                    email,
                     phone,
-                    password 
+                    password
                 })
             });
             token.set(data.access_token);
@@ -39,123 +41,161 @@
     }
 </script>
 
-<div class="font-body text-brand-dark min-h-screen flex flex-col bg-brand-bg">
-    <main class="flex-grow flex items-center justify-center px-6 py-12 md:py-20">
+<div class="font-body text-brand-neutral min-h-screen flex flex-col bg-white">
+    <main class="flex-grow flex items-center justify-center px-6 py-14 md:py-20">
         <div class="w-full max-w-[440px] flex flex-col items-center">
-            <!-- Branding Header -->
-            <div class="mb-10 text-center">
-                <div class="inline-flex items-center gap-2 mb-6">
-                    <div class="w-10 h-10 bg-gradient-to-br from-brand-primary to-brand-success rounded-xl flex items-center justify-center shadow-lg shadow-brand-primary/20">
-                        <span class="material-symbols-outlined text-white fill-1">account_balance_wallet</span>
-                    </div>
-                    <span class="font-headline text-2xl font-extrabold tracking-tight text-brand-dark">Zowra Credits</span>
+            <div class="mb-12 text-center">
+                <div class="mb-8 flex justify-center">
+                    <img
+                        src="/logo_no_backg.png"
+                        alt="Zowra Credits"
+                        class="h-[4.75rem] w-auto max-w-[min(100%,22rem)] object-contain object-center sm:h-[5.25rem]"
+                        width="352"
+                        height="84"
+                    />
                 </div>
-                <h1 class="font-headline text-3xl tracking-tight text-brand-dark mb-2 font-black">Create Account</h1>
-                <p class="text-slate-500 font-medium">Join the next generation of credit management</p>
+                <h1 class="font-headline text-3xl tracking-tight text-brand-neutral mb-3 font-black">Create Account</h1>
+                <p class="text-brand-neutral/75 font-medium leading-relaxed">Join the next generation of credit management</p>
             </div>
 
-            <!-- Signup Form -->
-            <div class="w-full bg-white rounded-2xl p-8 shadow-xl border border-brand-dark/5">
-                <form onsubmit={handleSignup} class="space-y-5">
+            <div class="auth-card w-full p-10 md:p-12">
+                <form onsubmit={handleSignup} class="space-y-6">
                     {#if error}
-                        <div class="bg-red-50 text-red-600 p-4 rounded-xl text-sm font-medium border border-red-100">
+                        <div
+                            class="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-[#dc2626]"
+                            role="alert"
+                        >
                             {error}
                         </div>
                     {/if}
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Full Name</label>
+                    <div class="space-y-2">
+                        <label class="auth-label ml-1 block" for="signup-name">Full Name</label>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors">person</span>
-                            <input 
+                            <span
+                                class="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-neutral/45 transition-colors group-focus-within:text-brand-primary"
+                                >person</span
+                            >
+                            <input
+                                id="signup-name"
                                 bind:value={fullName}
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-brand-bg border border-brand-dark/10 rounded-xl focus:ring-2 focus:ring-brand-primary/10 focus:border-brand-primary/40 text-brand-dark transition-all font-medium placeholder:text-slate-500" 
-                                placeholder="Enter your full name" 
+                                class="auth-input pl-12 pr-4 py-3.5"
+                                placeholder="Enter your full name"
                                 type="text"
                             />
                         </div>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Email Address</label>
+                    <div class="space-y-2">
+                        <label class="auth-label ml-1 block" for="signup-email">Email Address</label>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors">mail</span>
-                            <input 
+                            <span
+                                class="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-neutral/45 transition-colors group-focus-within:text-brand-primary"
+                                >mail</span
+                            >
+                            <input
+                                id="signup-email"
                                 bind:value={email}
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-brand-bg border border-brand-dark/10 rounded-xl focus:ring-2 focus:ring-brand-primary/10 focus:border-brand-primary/40 text-brand-dark transition-all font-medium placeholder:text-slate-500" 
-                                placeholder="name@company.com" 
+                                class="auth-input pl-12 pr-4 py-3.5"
+                                placeholder="name@company.com"
                                 type="email"
                             />
                         </div>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Phone Number</label>
+                    <div class="space-y-2">
+                        <label class="auth-label ml-1 block" for="signup-phone">Phone Number</label>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors">phone</span>
-                            <input 
+                            <span
+                                class="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-neutral/45 transition-colors group-focus-within:text-brand-primary"
+                                >phone</span
+                            >
+                            <input
+                                id="signup-phone"
                                 bind:value={phone}
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-brand-bg border border-brand-dark/10 rounded-xl focus:ring-2 focus:ring-brand-primary/10 focus:border-brand-primary/40 text-brand-dark transition-all font-medium placeholder:text-slate-500" 
-                                placeholder="254700000000" 
+                                class="auth-input pl-12 pr-4 py-3.5"
+                                placeholder="254700000000"
                                 type="text"
                             />
                         </div>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Password</label>
+                    <div class="space-y-2">
+                        <label class="auth-label ml-1 block" for="signup-password">Password</label>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors">lock</span>
-                            <input 
+                            <span
+                                class="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-neutral/45 transition-colors group-focus-within:text-brand-primary"
+                                >lock</span
+                            >
+                            <input
+                                id="signup-password"
                                 bind:value={password}
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-brand-bg border border-brand-dark/10 rounded-xl focus:ring-2 focus:ring-brand-primary/10 focus:border-brand-primary/40 text-brand-dark transition-all font-medium placeholder:text-slate-500" 
-                                placeholder="••••••••" 
-                                type="password"
+                                class="auth-input py-3.5 pl-12 pr-12"
+                                placeholder="••••••••"
+                                type={showPassword ? 'text' : 'password'}
+                                autocomplete="new-password"
                             />
+                            <button
+                                type="button"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-brand-neutral/50 transition-colors hover:bg-brand-primary-10 hover:text-brand-primary"
+                                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                aria-pressed={showPassword}
+                                onclick={() => (showPassword = !showPassword)}
+                            >
+                                <span class="material-symbols-outlined text-[22px] leading-none">
+                                    {showPassword ? 'visibility_off' : 'visibility'}
+                                </span>
+                            </button>
                         </div>
                     </div>
 
-                    <div class="space-y-1.5">
-                        <label class="block text-[11px] font-bold tracking-widest uppercase ml-1 text-slate-700">Confirm Password</label>
+                    <div class="space-y-2">
+                        <label class="auth-label ml-1 block" for="signup-confirm">Confirm Password</label>
                         <div class="relative group">
-                            <span class="material-symbols-outlined absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 group-focus-within:text-brand-primary transition-colors">shield</span>
-                            <input 
+                            <span
+                                class="material-symbols-outlined pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-brand-neutral/45 transition-colors group-focus-within:text-brand-primary"
+                                >shield</span
+                            >
+                            <input
+                                id="signup-confirm"
                                 bind:value={confirmPassword}
                                 required
-                                class="w-full pl-12 pr-4 py-3.5 bg-brand-bg border border-brand-dark/10 rounded-xl focus:ring-2 focus:ring-brand-primary/10 focus:border-brand-primary/40 text-brand-dark transition-all font-medium placeholder:text-slate-500" 
-                                placeholder="••••••••" 
-                                type="password"
+                                class="auth-input py-3.5 pl-12 pr-12"
+                                placeholder="••••••••"
+                                type={showConfirmPassword ? 'text' : 'password'}
+                                autocomplete="new-password"
                             />
+                            <button
+                                type="button"
+                                class="absolute right-3 top-1/2 -translate-y-1/2 rounded-md p-1 text-brand-neutral/50 transition-colors hover:bg-brand-primary-10 hover:text-brand-primary"
+                                aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                                aria-pressed={showConfirmPassword}
+                                onclick={() => (showConfirmPassword = !showConfirmPassword)}
+                            >
+                                <span class="material-symbols-outlined text-[22px] leading-none">
+                                    {showConfirmPassword ? 'visibility_off' : 'visibility'}
+                                </span>
+                            </button>
                         </div>
                     </div>
 
-                    <button 
-                        type="submit"
-                        disabled={loading}
-                        class="w-full bg-gradient-to-br from-brand-primary to-brand-success text-white py-4 rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-brand-primary/20 hover:opacity-90 active:scale-[0.98] transition-all mt-4 group disabled:opacity-70 disabled:cursor-not-allowed"
-                    >
+                    <button type="submit" disabled={loading} class="auth-btn-primary mt-2">
                         {loading ? 'Creating Account...' : 'Sign Up'}
-                        <span class="material-symbols-outlined text-xl group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                        <span class="material-symbols-outlined text-xl">arrow_forward</span>
                     </button>
                 </form>
             </div>
 
-            <div class="mt-10 text-center space-y-4">
-                <p class="font-medium text-slate-600">
-                    Already have an account? 
-                    <a class="text-brand-primary font-bold hover:underline ml-1" href="/login">Sign In</a>
+            <div class="mt-12 text-center">
+                <p class="font-medium text-brand-neutral/85">
+                    Already have an account?
+                    <a class="ml-1 font-semibold text-brand-primary hover:opacity-90" href="/login">Sign In</a>
                 </p>
             </div>
         </div>
     </main>
 </div>
-
-<style>
-    .fill-1 {
-        font-variation-settings: 'FILL' 1;
-    }
-</style>

@@ -32,32 +32,49 @@
             minute: '2-digit'
         });
     }
+
+    function categoryClass(paymentType: string) {
+        return paymentType === 'signature'
+            ? 'border-brand-primary bg-white text-brand-primary'
+            : 'border-brand-primary-20 bg-brand-primary-10 text-brand-neutral';
+    }
 </script>
 
-<div class="space-y-8">
-    <div class="flex justify-between items-end">
+<div class="space-y-10">
+    <div class="flex items-end justify-between">
         <div>
-            <h2 class="text-3xl font-extrabold font-headline tracking-tight text-[#0f172a] mb-1">Transaction Ledger</h2>
-            <p class="text-slate-500 font-body text-sm max-w-2xl leading-relaxed">Comprehensive audit log of all M-Pesa interactions, loan signatures, and repayments.</p>
+            <h2 class="mb-1 text-3xl font-extrabold font-headline tracking-tight text-brand-neutral">Transaction Ledger</h2>
+            <p class="max-w-2xl text-sm font-body leading-relaxed text-brand-neutral/70">
+                Comprehensive audit log of all M-Pesa interactions, loan signatures, and repayments.
+            </p>
         </div>
-        <button class="bg-white border border-slate-200 text-slate-700 text-[11px] font-bold px-6 py-3 rounded-xl shadow-sm hover:bg-slate-50 transition-all flex items-center tracking-widest uppercase">
-            <span class="material-symbols-outlined text-sm mr-2">download</span> 
+        <button
+            type="button"
+            class="flex items-center rounded-xl border border-brand-primary bg-transparent px-6 py-3 text-[11px] font-bold uppercase tracking-widest text-brand-primary transition-colors hover:bg-brand-primary-10"
+        >
+            <span class="material-symbols-outlined mr-2 text-sm">download</span>
             Export CSV
         </button>
     </div>
 
-    <div class="premium-card rounded-2xl overflow-hidden border border-slate-100 bg-white">
-        <div class="p-6 border-b border-slate-50 flex items-center justify-between bg-slate-50/30">
+    <div class="premium-card overflow-hidden rounded-2xl border-brand-border bg-white">
+        <div class="flex items-center justify-between border-b border-brand-border bg-brand-primary-10/40 p-6">
             <div class="flex items-center gap-4">
                 <div class="relative">
-                    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-lg">search</span>
-                    <input type="text" placeholder="Search M-Pesa Ref..." class="pl-10 pr-4 py-2 bg-white border border-slate-200 rounded-xl text-sm focus:ring-4 focus:ring-blue-500/5 focus:border-blue-500/20 w-64 transition-all">
+                    <span class="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-lg text-brand-neutral/40"
+                        >search</span
+                    >
+                    <input
+                        type="text"
+                        placeholder="Search M-Pesa Ref..."
+                        class="w-64 rounded-xl border border-brand-primary-20 bg-white py-2 pl-10 pr-4 text-sm text-brand-neutral transition-all focus:border-brand-primary-20 focus:outline-none focus:ring-2 focus:ring-brand-primary/30"
+                    />
                 </div>
             </div>
             <div class="flex items-center gap-3">
-                <span class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Auto-refresh:</span>
-                <div class="w-8 h-4 bg-emerald-100 rounded-full relative">
-                    <div class="w-3 h-3 bg-emerald-500 rounded-full absolute right-0.5 top-0.5"></div>
+                <span class="text-[10px] font-bold uppercase tracking-widest text-brand-neutral/50">Auto-refresh:</span>
+                <div class="relative h-4 w-8 rounded-full bg-brand-primary-20">
+                    <div class="absolute right-0.5 top-0.5 h-3 w-3 rounded-full bg-brand-primary"></div>
                 </div>
             </div>
         </div>
@@ -65,55 +82,62 @@
         <div class="overflow-x-auto">
             <table class="w-full text-left">
                 <thead>
-                    <tr class="bg-white border-b border-slate-50">
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Transaction Ref</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Account</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Amount</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Category</th>
-                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-slate-400">Timestamp</th>
+                    <tr class="border-b border-brand-border bg-white">
+                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-brand-neutral/50">
+                            Transaction Ref
+                        </th>
+                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-brand-neutral/50">Account</th>
+                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-brand-neutral/50">Amount</th>
+                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-brand-neutral/50">Category</th>
+                        <th class="px-8 py-4 text-[10px] font-bold uppercase tracking-[0.15em] text-brand-neutral/50">Timestamp</th>
                     </tr>
                 </thead>
-                <tbody class="divide-y divide-slate-50">
+                <tbody class="divide-y divide-brand-border">
                     {#if loading}
                         <tr>
                             <td colspan="5" class="px-8 py-12 text-center">
                                 <div class="flex flex-col items-center">
-                                    <span class="material-symbols-outlined text-4xl text-slate-200 animate-spin mb-2">sync</span>
-                                    <p class="text-slate-400 text-xs font-bold uppercase tracking-widest">Syncing Global Ledger...</p>
+                                    <span class="material-symbols-outlined mb-2 animate-spin text-4xl text-brand-primary-40">sync</span>
+                                    <p class="text-xs font-bold uppercase tracking-widest text-brand-neutral/50">Syncing Global Ledger...</p>
                                 </div>
                             </td>
                         </tr>
                     {:else if payments.length === 0}
                         <tr>
                             <td colspan="5" class="px-8 py-12 text-center">
-                                <p class="text-slate-400 text-xs font-bold uppercase tracking-widest">No transactions found.</p>
+                                <p class="text-xs font-bold uppercase tracking-widest text-brand-neutral/50">No transactions found.</p>
                             </td>
                         </tr>
                     {:else}
                         {#each payments as payment}
-                            <tr class="hover:bg-slate-50/50 transition-colors">
+                            <tr class="transition-colors hover:bg-brand-primary-10/50">
                                 <td class="px-8 py-5">
                                     <div class="flex items-center gap-3">
-                                        <div class="w-8 h-8 rounded-lg bg-slate-100 flex items-center justify-center text-[#0f172a]">
+                                        <div
+                                            class="flex h-8 w-8 items-center justify-center rounded-lg border border-brand-primary-20 bg-white text-brand-neutral"
+                                        >
                                             <span class="material-symbols-outlined text-sm">receipt_long</span>
                                         </div>
-                                        <span class="font-mono text-sm font-bold text-[#0f172a]">{payment.mpesa_ref}</span>
+                                        <span class="font-mono text-sm font-bold text-brand-neutral">{payment.mpesa_ref}</span>
                                     </div>
                                 </td>
                                 <td class="px-8 py-5">
-                                    <p class="text-sm font-bold text-[#0f172a]">{payment.payer_phone}</p>
-                                    <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">M-Pesa Verified</p>
+                                    <p class="text-sm font-bold text-brand-neutral">{payment.payer_phone}</p>
+                                    <p class="text-[10px] font-bold uppercase tracking-widest text-brand-neutral/50">M-Pesa Verified</p>
                                 </td>
                                 <td class="px-8 py-5">
-                                    <p class="text-sm font-black text-[#0f172a]">{formatCurrency(payment.amount)}</p>
+                                    <p class="text-sm font-black text-brand-neutral">{formatCurrency(payment.amount)}</p>
                                 </td>
                                 <td class="px-8 py-5">
-                                    <span class="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider
-                                        {payment.payment_type === 'signature' ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-emerald-50 text-emerald-600 border border-emerald-100'}">
+                                    <span
+                                        class="rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-wider {categoryClass(
+                                            payment.payment_type
+                                        )}"
+                                    >
                                         {payment.payment_type}
                                     </span>
                                 </td>
-                                <td class="px-8 py-5 text-sm text-slate-500 font-medium">
+                                <td class="px-8 py-5 text-sm font-medium text-brand-neutral/70">
                                     {formatDate(payment.created_at)}
                                 </td>
                             </tr>
