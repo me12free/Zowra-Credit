@@ -1,5 +1,7 @@
 # Fees, paybill settlement, and lender disbursement (B2C)
 
+**Local setup:** [QUICKSTART.md](../QUICKSTART.md).
+
 This document complements [LOAN_AND_CONSENT_FLOW.md](LOAN_AND_CONSENT_FLOW.md) with **how Zowra earns** and how money moves after a borrower repays.
 
 ## Revenue streams

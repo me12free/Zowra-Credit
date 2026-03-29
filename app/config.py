@@ -1,10 +1,20 @@
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from dotenv import load_dotenv
 
 load_dotenv()
+
+
+def _env_seed_default_admin() -> bool:
+    """When unset: enabled in non-production, disabled in production unless explicitly turned on."""
+    raw = os.getenv("SEED_DEFAULT_ADMIN", "").strip().lower()
+    if raw in ("1", "true", "yes"):
+        return True
+    if raw in ("0", "false", "no"):
+        return False
+    return os.getenv("APP_ENV", "development").lower() != "production"
 
 
 @dataclass(frozen=True)
@@ -80,6 +90,13 @@ class Settings:
     mpesa_b2c_queue_timeout_url: str = os.getenv("MPESA_B2C_QUEUE_TIMEOUT_URL", "")
     mpesa_b2c_result_url: str = os.getenv("MPESA_B2C_RESULT_URL", "")
     mpesa_b2c_command_id: str = os.getenv("MPESA_B2C_COMMAND_ID", "BusinessPayment")
+    # Optional first-login admin (PostgreSQL only; see app/seed_default_admin.py)
+    # Must pass Pydantic EmailStr on /auth/login (.local is rejected by email-validator)
+    default_admin_email: str = os.getenv("DEFAULT_ADMIN_EMAIL", "admin@zowra.com")
+    default_admin_password: str = os.getenv("DEFAULT_ADMIN_PASSWORD", "ChangeMe_Admin123!")
+    default_admin_phone: str = os.getenv("DEFAULT_ADMIN_PHONE", "254700000001")
+    default_admin_full_name: str = os.getenv("DEFAULT_ADMIN_FULL_NAME", "Zowra Admin")
+    seed_default_admin: bool = field(default_factory=_env_seed_default_admin)
 
 
 settings = Settings()
@@ -95,3 +112,12 @@ if settings.app_env.lower() == "production" and secrets.compare_digest(
     settings.jwt_secret_key, "dev-jwt-secret-change-me"
 ):
     raise ValueError("JWT_SECRET_KEY must be set to a strong random value in production.")
+
+if (
+    settings.app_env.lower() == "production"
+    and settings.seed_default_admin
+    and secrets.compare_digest(settings.default_admin_password, "ChangeMe_Admin123!")
+):
+    raise ValueError(
+        "DEFAULT_ADMIN_PASSWORD must be set to a strong value when SEED_DEFAULT_ADMIN is enabled in production."
+    )

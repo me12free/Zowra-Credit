@@ -2,6 +2,8 @@
 
 This is the modern SvelteKit-based admin dashboard for the Zowra Credit system, built with Tailwind CSS and designed to match the premium aesthetics of the original prototypes.
 
+**Full stack setup:** [../QUICKSTART.md](../QUICKSTART.md) · **README:** [README.md](README.md)
+
 ## Features
 - **Admin Authentication**: Secure Signup and Login using JWT.
 - **Dashboard**: High-level overview of portfolio performance (Disbursements, Repayments, Outstanding).

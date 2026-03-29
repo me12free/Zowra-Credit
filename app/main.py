@@ -13,6 +13,7 @@ from app.database import Base, SessionLocal, engine
 from app.db_migrate import run_migrations
 from app.models import disbursement_job, loan, payment, stk_checkout_session, user  # noqa: F401
 from app.routes import admin, health, loans, mpesa, ussd, auth
+from app.seed_default_admin import ensure_default_admin_user
 from app.services import mpesa_service
 from app.services.disbursement_service import process_pending_disbursement_jobs
 
@@ -27,6 +28,11 @@ logger = logging.getLogger(__name__)
 async def lifespan(_: FastAPI):
     Base.metadata.create_all(bind=engine)
     run_migrations(engine)
+    db = SessionLocal()
+    try:
+        ensure_default_admin_user(db)
+    finally:
+        db.close()
     logger.info("Database initialized successfully.")
     mpesa_service.warn_if_passkey_invalid()
 

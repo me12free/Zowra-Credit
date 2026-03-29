@@ -2,6 +2,8 @@
 
 Vite + Svelte 5 + Tailwind admin UI for the [Zowra Credit](../README.md) FastAPI backend. It calls **`/auth/signup`**, **`/auth/login`**, and **`/admin/*`** (dashboard KPIs, loans, users, payments).
 
+**Full stack setup (Docker, database, env, default admin user):** [../QUICKSTART.md](../QUICKSTART.md)
+
 ---
 
 ## Requirements

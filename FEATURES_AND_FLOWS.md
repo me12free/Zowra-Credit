@@ -1,6 +1,10 @@
 # Features and Flows
 
-Zowra Credit supports informal financial groups broadly (farmer cooperatives, chamas, and community groups), with the current demo flow centered on farmer credit.
+Zowra Credit supports **purchase-on-credit** in the real economy: **farmers** buying inputs, **small retailers** restocking, and anyone who needs **goods now / pay later**—with the demo flow centered on **farmer credit** (inputs, equipment) over USSD + M-Pesa.
+
+## Web dashboard (`frontend/`)
+
+Operators can use the **SvelteKit** app (dev: **http://localhost:5173**) to **sign in** (JWT), view **dashboard KPIs** (`/admin/summary` via admin token), and browse **users / loans / transactions / revenue** tables. Setup and default seeded admin credentials are in **[QUICKSTART.md](QUICKSTART.md)**. USSD remains the primary channel for borrowers and lenders without a browser.
 
 ## 1. Credit Creation
 

@@ -44,6 +44,9 @@ def main() -> None:
     print("# Frontend also needs (set manually):")
     print("#   VITE_PUBLIC_API_URL=http://localhost:8000")
     print()
+    print("# Default web admin user is NOT generated here — API seeds from .env at startup")
+    print("# (DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, SEED_DEFAULT_ADMIN). See QUICKSTART.md.")
+    print()
 
 
 if __name__ == "__main__":

@@ -1,6 +1,8 @@
 # USSD + Daraja + E2E Integration Guide
 
-This guide covers full integration from USSD to Daraja callbacks and frontend tracking.
+**New to AT + Daraja setup?** Start with **[docs/TESTER_SETUP_AT_AND_DARAJA.md](docs/TESTER_SETUP_AT_AND_DARAJA.md)** — accounts, API keys, ngrok, simulating USSD, and Daraja sandbox credentials.
+
+This guide covers full integration from USSD to Daraja callbacks and frontend tracking. For **local API + Postgres + SvelteKit** and env wiring, see **[QUICKSTART.md](QUICKSTART.md)** first.
 
 ## 1. Prerequisites
 
@@ -24,13 +26,10 @@ Copy `.env.example` to `.env` and set:
 For app tokens, run:
 
 ```bash
-python scripts/generate_secrets.py
+python3 scripts/generate_secrets.py
 ```
 
-Then copy the two printed lines into `.env`:
-
-- `ADMIN_API_TOKEN`
-- `MPESA_WEBHOOK_TOKEN`
+Copy the printed **`key=value`** lines into `.env` (see **[SECRETS_SETUP.md](SECRETS_SETUP.md)**): `JWT_SECRET_KEY`, `ADMIN_API_TOKEN`, `MPESA_WEBHOOK_TOKEN`, `CLIENT_API_TOKEN`, etc.
 
 Important callback paths:
 
@@ -224,12 +223,12 @@ Use these routes with header `X-Admin-Token: <ADMIN_API_TOKEN>`:
 
 Pitch line:
 
-"Zowra Credit enables informal community groups to coordinate credit transparently using only a phone and M-Pesa."
+"Zowra Credit tracks **credit for real purchases**—for example **farm inputs** or shop stock—so lender and borrower share one ledger, using only a **basic phone** and **M-Pesa**."
 
 Demo sequence:
 
-1. Create credit via USSD
+1. Create credit via USSD (seller extends credit for an agreed purchase amount)
 2. Show pending on dashboard
 3. Trigger confirmation payment and show confirmed status
 4. Trigger repayment and show ledger + repaid state
-5. Conclude with scale message: same system for cooperatives, chamas, and youth groups
+5. Conclude with scale message: same pattern for **farmers**, **shops**, and any **goods-on-credit** use case

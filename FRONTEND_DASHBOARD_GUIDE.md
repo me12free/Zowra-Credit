@@ -2,6 +2,10 @@
 
 This document defines the frontend product requirements for Zowra Credit web/mobile UI, so users can track credit beyond USSD.
 
+**Implemented stack (this repo):** a **SvelteKit** app in **`frontend/`** (Vite 7, Svelte 5, Tailwind CSS 4). It runs at **`http://localhost:5173`** in dev, talks to FastAPI via **`VITE_PUBLIC_API_URL`**, uses **`POST /auth/login`** / **`POST /auth/signup`** (JWT in `localStorage`) and **`VITE_ADMIN_API_TOKEN`** on **`GET /admin/*`**. Full setup: **[QUICKSTART.md](QUICKSTART.md)** · env details: **[frontend/README.md](frontend/README.md)**.
+
+A **default admin** user may be seeded by the API for first login—see **QUICKSTART.md** (`admin@zowra.com` by default / `DEFAULT_ADMIN_*`). Do not use a `.local` domain — login/signup use Pydantic `EmailStr`, which rejects it.
+
 ## Product Goal
 
 Serve a broad community audience where **any user can lend or borrow**. The frontend must show both roles for the same phone number.

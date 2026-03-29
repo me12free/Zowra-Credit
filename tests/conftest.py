@@ -4,6 +4,7 @@ import os
 
 os.environ["ZOWRA_TESTING"] = "1"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
+os.environ["SEED_DEFAULT_ADMIN"] = "0"
 os.environ.setdefault("CLIENT_API_TOKEN", "")
 os.environ.setdefault("DISBURSEMENT_WORKER_INTERVAL_SEC", "0")
 os.environ.setdefault("JWT_SECRET_KEY", "test-jwt-secret-key-for-pytest-only")

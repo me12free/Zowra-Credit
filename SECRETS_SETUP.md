@@ -1,6 +1,6 @@
 # Secrets and Keys Setup
 
-Use the generator script to print strong tokens only.
+Use the generator script to print strong tokens only. For **Docker + Postgres + SvelteKit + seeded admin**, see **[QUICKSTART.md](QUICKSTART.md)**.
 
 ## 1) Generate secrets
 
@@ -20,6 +20,10 @@ It prints:
 | **`MPESA_WEBHOOK_TOKEN`** | **Backend only** — for `POST /mpesa/webhook` (custom JSON webhook), not Daraja STK/C2B callbacks. |
 
 **Summary:** `JWT_SECRET_KEY` = backend only. Tokens that the script also echoes as `VITE_*` = backend **and** frontend with the same values.
+
+## 1b) Default admin user (web login)
+
+The API can **seed one admin user** at startup (PostgreSQL) when **`SEED_DEFAULT_ADMIN`** is enabled—see **[QUICKSTART.md](QUICKSTART.md)** and **`.env.example`** (`DEFAULT_ADMIN_EMAIL`, `DEFAULT_ADMIN_PASSWORD`, etc.). This is **not** a secret generator: set a **strong** `DEFAULT_ADMIN_PASSWORD` in production if you enable seeding. The generator script does not print admin credentials.
 
 ## 2) Fill required provider credentials in `.env`
 
