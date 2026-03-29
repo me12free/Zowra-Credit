@@ -45,7 +45,7 @@ def main() -> None:
     print("#   VITE_PUBLIC_API_URL=http://localhost:8000")
     print()
     print("# Default web admin user is NOT generated here — API seeds from .env at startup")
-    print("# (DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, SEED_DEFAULT_ADMIN). See QUICKSTART.md.")
+    print("# (DEFAULT_ADMIN_EMAIL, DEFAULT_ADMIN_PASSWORD, SEED_DEFAULT_ADMIN). See QUICKSTART.md; token roles: docs/REFERENCE.md §6.")
     print()
 
 

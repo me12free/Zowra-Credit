@@ -328,7 +328,7 @@ def send_loan_acceptance_stk(loan: "Loan") -> dict[str, Any]:
 
     Uses ZOWRA-{id} (not LOAN-{id}) so callbacks route to signature confirmation, not repayment.
     **Safaricom controls the on-phone STK text** (Paybill business name + amount + account ref).
-    TransactionDesc is short and often not shown as a full sentence — see docs/LOAN_AND_CONSENT_FLOW.md §9.
+    TransactionDesc is short and often not shown as a full sentence — see docs/REFERENCE.md §1 (M-Pesa phone UI).
     """
     from app.services.loan_acceptance_copy import consent_stk_charge_shillings, consent_stk_log_line, stk_transaction_desc
 

@@ -1,4 +1,4 @@
-# Screenshots for README / submission
+# Screenshots for README or presentations
 
 Add PNG or JPG files here and link them from the root [**README.md**](../../README.md) **Screenshots** section.
 

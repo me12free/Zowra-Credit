@@ -1,6 +1,6 @@
 # Zowra Credit
 
-**Community Impact · Credit to buy goods (e.g. farm inputs) over USSD + M-Pesa**
+**Credit to buy goods (e.g. farm inputs) over USSD + M-Pesa**
 
 Zowra Credit is a **FastAPI** backend that powers **USSD** (Africa’s Talking) and **Safaricom Daraja** (M-Pesa STK, C2B, optional B2C) so lenders and borrowers can **agree on credit for a purchase**, **seal it with a small consent payment**, **repay in full or in part**, and keep a **single source-of-truth ledger**—without a smartphone app for end users.
 
@@ -57,7 +57,7 @@ flowchart LR
 3. **Repayment** (`LOAN-{id}` or checkout correlation) → `payments` row, balance down; may become `repaid`.
 4. Optional **disbursement job** → B2C net to lender per configured fee bands.
 
-Detailed behaviour: [docs/LOAN_AND_CONSENT_FLOW.md](docs/LOAN_AND_CONSENT_FLOW.md), [docs/FEES_AND_SETTLEMENT.md](docs/FEES_AND_SETTLEMENT.md).
+Detailed behaviour (product, fees, AT/Daraja, dashboard, security): **[docs/REFERENCE.md](docs/REFERENCE.md)**.
 
 ---
 
@@ -80,14 +80,12 @@ Example (uncomment after adding files):
 
 ---
 
-## Live demo & assets
+## Public demo (optional)
 
 | Resource | Link |
 |----------|------|
-| **Deployed API / demo** | _Replace with your public URL (e.g. `https://api.your-demo.com` or ngrok)_ |
-| **Drive / APK / pitch** | _Mandatory: [Google Drive](https://drive.google.com) or similar — add APK, slides, screen recordings_ |
-
-**Repository:** must be **public** for submission (verify GitHub visibility).
+| **Deployed API** | _Add your public base URL when you have one (e.g. ngrok or a hosted API)_ |
+| **Extra assets** | _Optional: link to slides, recordings, or APKs on your own storage_ |
 
 ---
 
@@ -107,38 +105,14 @@ Use **Kenya-format MSISDNs** (`2547…`). Replace with numbers registered in **A
 
 ---
 
-## Tech stack & tools
-
-| Layer | Technology |
-|-------|------------|
-| Runtime | Python 3.12 |
-| API | FastAPI, Uvicorn |
-| ORM / DB | SQLAlchemy, PostgreSQL |
-| Payments | Safaricom Daraja (OAuth, STK Push, C2B, B2C) |
-| USSD | Africa’s Talking |
-| SMS | Africa’s Talking Messaging API (sandbox/production URLs) |
-| Email (optional) | Resend |
-| **Web UI** | **SvelteKit 2**, Vite 7, Svelte 5, Tailwind CSS (`frontend/`) |
-| Container | Docker, Docker Compose |
-| Testing | pytest, httpx |
-| **AI-assisted development** | Cursor IDE / AI pair-programming for implementation and documentation _(disclose per competition rules)_ |
-
----
-
 ## Team & collaboration
 
-**All contributors are listed below (maximum 6).** Replace placeholders with real names before submission.
-
-| Name | Role |
-|------|------|
-| _Name 1_ | _e.g. Backend / API, M-Pesa integration_ |
-| _Name 2_ | _e.g. USSD flows, product_ |
-| _Name 3_ | _e.g. DevOps, Docker, deployment_ |
-| _Name 4_ | _e.g. Documentation, QA_ |
-| _Name 5_ | _Optional_ |
-| _Name 6_ | _Optional_ |
-
-_Add a line here if the repository is forked or if external mentors were involved (no more than 6 core members per rules above)._
+| Name | GitHub |
+|------|--------|
+| James | [@jgatheru-xbt](https://github.com/jgatheru-xbt) |
+| Salome | [@SalomeGitau83](https://github.com/SalomeGitau83) |
+| Timothy | [@T007-tim](https://github.com/T007-tim) |
+| John | [@me12free](https://github.com/me12free) |
 
 ---
 
@@ -168,7 +142,7 @@ Generate strong tokens (optional helper):
 python3 scripts/generate_secrets.py
 ```
 
-Set `JWT_SECRET_KEY` (backend only), `CLIENT_API_TOKEN`, and `ADMIN_API_TOKEN` in `.env` (see [SECRETS_SETUP.md](SECRETS_SETUP.md)). When `CLIENT_API_TOKEN` is set, send `X-Client-Token` or `Authorization: Bearer` on protected routes.
+Set `JWT_SECRET_KEY` (backend only), `CLIENT_API_TOKEN`, and `ADMIN_API_TOKEN` in `.env` (see [docs/REFERENCE.md §6 — Secrets & security](docs/REFERENCE.md#6-secrets--security)). When `CLIENT_API_TOKEN` is set, send `X-Client-Token` or `Authorization: Bearer` on protected routes.
 
 ### 2. Run with Docker (recommended)
 
@@ -204,7 +178,7 @@ On startup, the app runs **`create_all`**, **PostgreSQL migrations** in `app/db_
 - **STK callback:** Daraja app → `https://<BASE_URL>/mpesa/stk/callback` (must match `BASE_URL` + `MPESA_CALLBACK_PATH`).
 - **C2B:** register validation/confirmation URLs to `/mpesa/c2b/validation` and `/mpesa/c2b/confirmation`.
 
-Full integration notes: [USSD_DARAJA_E2E_INTEGRATION_GUIDE.md](USSD_DARAJA_E2E_INTEGRATION_GUIDE.md).
+AT + Daraja setup and callbacks: [docs/REFERENCE.md §3](docs/REFERENCE.md#3-africas-talking--daraja-testers).
 
 ---
 
@@ -249,17 +223,28 @@ Interactive: `/docs`
 | Document | Content |
 |----------|---------|
 | **[QUICKSTART.md](QUICKSTART.md)** | **Full stack setup:** Docker, DB, env, SvelteKit, seeded admin |
-| **[docs/TESTER_SETUP_AT_AND_DARAJA.md](docs/TESTER_SETUP_AT_AND_DARAJA.md)** | **Testers:** AT account, API key, USSD sim, Daraja sandbox, ngrok |
-| [docs/README.md](docs/README.md) | Documentation hub |
-| [docs/LOAN_AND_CONSENT_FLOW.md](docs/LOAN_AND_CONSENT_FLOW.md) | Offers, consent, repayment, USSD menus |
-| [docs/FEES_AND_SETTLEMENT.md](docs/FEES_AND_SETTLEMENT.md) | Fees, B2C, worker, SMS |
-| [USSD_DARAJA_E2E_INTEGRATION_GUIDE.md](USSD_DARAJA_E2E_INTEGRATION_GUIDE.md) | AT + Daraja wiring |
-| [FRONTEND_DASHBOARD_GUIDE.md](FRONTEND_DASHBOARD_GUIDE.md) | Dashboard UX + API mapping |
+| **[docs/REFERENCE.md](docs/REFERENCE.md)** | **Single deep-dive:** product & loans, fees & B2C, AT & Daraja, API surface, dashboard env, secrets & security, E2E checklist |
+| [docs/README.md](docs/README.md) | Short pointer to the three docs above |
 | [frontend/README.md](frontend/README.md) | SvelteKit env, `npm run dev`, CORS |
-| [SECURITY.md](SECURITY.md) | Tokens, callbacks, web auth |
-| [SECRETS_SETUP.md](SECRETS_SETUP.md) | Generating secrets |
-| [FEATURES_AND_FLOWS.md](FEATURES_AND_FLOWS.md) | Feature overview |
-| [docs/screenshots/README.md](docs/screenshots/README.md) | Screenshot assets for README / pitch |
+| [docs/screenshots/README.md](docs/screenshots/README.md) | Screenshot assets |
+
+---
+
+## Tech stack & tools
+
+| Layer | Technology |
+|-------|------------|
+| Runtime | Python 3.12 |
+| API | FastAPI, Uvicorn |
+| ORM / DB | SQLAlchemy, PostgreSQL |
+| Payments | Safaricom Daraja (OAuth, STK Push, C2B, B2C) |
+| USSD | Africa’s Talking |
+| SMS | Africa’s Talking Messaging API (sandbox/production URLs) |
+| Email (optional) | Resend |
+| **Web UI** | **SvelteKit 2**, Vite 7, Svelte 5, Tailwind CSS (`frontend/`) |
+| Container | Docker, Docker Compose |
+| Testing | pytest, httpx |
+| **AI-assisted development** | Cursor IDE / AI pair-programming for implementation and documentation |
 
 ---
 
@@ -269,25 +254,3 @@ Interactive: `/docs`
 - **No secrets** in code; configuration via `.env`.
 - **Idempotent** M-Pesa refs where applicable; ledger reconcile helper for drift.
 - Run tests: `pytest tests/`
-
----
-
-## License & track
-
-- **Track:** Community Impact  
-- **Tagline:** Purchase-on-credit tracking powered by M-Pesa.
-
----
-
-## Judge demo (≈2 min)
-
-1. State the problem (credit for goods—e.g. farm inputs—without a shared ledger).
-2. USSD **1** — lender creates offer to borrower test number.
-3. USSD **4** — borrower accepts → consent STK (KES 1).
-4. USSD **2** or **3** — repayment STK; show balance / portal / API.
-5. Optional: web dashboard at `http://localhost:5173` — admin KPIs after login.
-6. Close: same flow for any group with basic phones.
-
----
-
-_This README is the single entry point for judges; keep demo links, Drive assets, team table, and screenshots paths updated before deadline._

@@ -14,7 +14,7 @@ For deeper detail, see the [Documentation index](#documentation-index) at the en
 | **Node.js** 20+ & **npm** 10+ | For `frontend/` (Vite 7 / Svelte 5) |
 | **Git** | Clone the repository |
 
-Optional for full USSD/M-Pesa testing: Africa’s Talking and Safaricom Daraja accounts (see [USSD_DARAJA_E2E_INTEGRATION_GUIDE.md](USSD_DARAJA_E2E_INTEGRATION_GUIDE.md)).
+Optional for full USSD/M-Pesa testing: Africa’s Talking and Safaricom Daraja accounts (see [docs/REFERENCE.md §3](docs/REFERENCE.md#3-africas-talking--daraja-testers)).
 
 ---
 
@@ -38,7 +38,7 @@ Paste the printed lines into **`.env`** (root). At minimum set:
 - **`ADMIN_API_TOKEN`** — same value as frontend **`VITE_ADMIN_API_TOKEN`** for `/admin/*`.
 - **`CLIENT_API_TOKEN`** — optional; if set, match **`VITE_CLIENT_API_TOKEN`** on the frontend.
 
-See [SECRETS_SETUP.md](SECRETS_SETUP.md) for what each variable does.
+See [docs/REFERENCE.md §6](docs/REFERENCE.md#6-secrets--security) for token placement; full keys in [`.env.example`](.env.example).
 
 ---
 
@@ -105,7 +105,7 @@ Open **[http://localhost:5173](http://localhost:5173)** — sign in with the see
 
 The backend **CORS** list in `app/main.py` includes `http://localhost:5173`. For another origin, add it there.
 
-More detail: [frontend/README.md](frontend/README.md), [FRONTEND_DASHBOARD_GUIDE.md](FRONTEND_DASHBOARD_GUIDE.md).
+More detail: [frontend/README.md](frontend/README.md), [docs/REFERENCE.md §5](docs/REFERENCE.md#5-web-dashboard).
 
 ---
 
@@ -142,16 +142,10 @@ pytest tests/
 | Document | Description |
 |----------|-------------|
 | [README.md](README.md) | Project overview, team, demo, env summary |
-| [docs/TESTER_SETUP_AT_AND_DARAJA.md](docs/TESTER_SETUP_AT_AND_DARAJA.md) | **AT + Daraja:** accounts, keys, callbacks, simulating USSD |
-| [docs/README.md](docs/README.md) | Docs hub |
-| [docs/LOAN_AND_CONSENT_FLOW.md](docs/LOAN_AND_CONSENT_FLOW.md) | USSD, consent, repayment |
-| [docs/FEES_AND_SETTLEMENT.md](docs/FEES_AND_SETTLEMENT.md) | Fees, B2C, SMS |
-| [USSD_DARAJA_E2E_INTEGRATION_GUIDE.md](USSD_DARAJA_E2E_INTEGRATION_GUIDE.md) | AT + Daraja callbacks |
-| [FRONTEND_DASHBOARD_GUIDE.md](FRONTEND_DASHBOARD_GUIDE.md) | Dashboard + API mapping |
+| [QUICKSTART.md](QUICKSTART.md) | This file — install & run |
+| [docs/REFERENCE.md](docs/REFERENCE.md) | Product, integrations, security (single reference) |
+| [docs/README.md](docs/README.md) | Short docs pointer |
 | [frontend/README.md](frontend/README.md) | SvelteKit env and dev server |
-| [SECURITY.md](SECURITY.md) | Tokens, HTTPS, web auth notes |
-| [SECRETS_SETUP.md](SECRETS_SETUP.md) | Generating secrets |
-| [FEATURES_AND_FLOWS.md](FEATURES_AND_FLOWS.md) | Feature overview |
 | [docs/screenshots/README.md](docs/screenshots/README.md) | Screenshot assets |
 
 ---
