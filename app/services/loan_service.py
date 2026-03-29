@@ -354,6 +354,11 @@ def get_admin_dashboard_summary(db: Session) -> dict:
     total_payments = db.query(func.count(Payment.id)).scalar() or 0
     total_disbursed = db.query(func.coalesce(func.sum(Loan.amount), 0.0)).scalar() or 0.0
     total_repaid = db.query(func.coalesce(func.sum(Payment.amount), 0.0)).scalar() or 0.0
+    signature_revenue = (
+        db.query(func.coalesce(func.sum(Payment.amount), 0.0))
+        .filter(Payment.payment_type == "signature")
+        .scalar()
+    ) or 0.0
 
     pending_count = db.query(func.count(Loan.id)).filter(Loan.status == "pending").scalar() or 0
     confirmed_count = db.query(func.count(Loan.id)).filter(Loan.status == "confirmed").scalar() or 0
@@ -365,6 +370,7 @@ def get_admin_dashboard_summary(db: Session) -> dict:
         "total_payments": int(total_payments),
         "total_disbursed": float(total_disbursed),
         "total_repaid": float(total_repaid),
+        "signature_revenue": float(signature_revenue),
         "loan_status": {
             "pending": int(pending_count),
             "confirmed": int(confirmed_count),
