@@ -263,9 +263,9 @@ Interactive: `/docs`
 
 ## Team & collaboration
 
-| Name | GitHub |
-|------|--------|
-| James | [@jgatheru-xbt](https://github.com/jgatheru-xbt) |
-| Salome | [@SalomeGitau83](https://github.com/SalomeGitau83) |
-| Timothy | [@T007-tim](https://github.com/T007-tim) |
-| John | [@me12free](https://github.com/me12free) |
+| Name | Role | GitHub |
+|------|------|--------|
+| James | Frontend Developer | [@jgatheru-xbt](https://github.com/jgatheru-xbt) |
+| Salome | UI/UX Designer | [@SalomeGitau83](https://github.com/SalomeGitau83) |
+| Timothy | Frontend Developer | [@T007-tim](https://github.com/T007-tim) |
+| John | Backend Developer | [@me12free](https://github.com/me12free) |
