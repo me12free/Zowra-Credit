@@ -5,39 +5,47 @@
   --font-headline: "Manrope", ui-sans-serif, system-ui, sans-serif;
   --font-label: "Inter", ui-sans-serif, system-ui, sans-serif;
 
-  --color-primary: green;/*#0058be*/
-  --color-on-primary: #ffffff;
-  --color-tertiary: #006947;
+  /* Branding Colors */
+  --color-brand-primary: #43cc7a;
+  --color-brand-primary-light: #92dab3;
+  --color-brand-dark: #010301;
+  --color-brand-bg: #e2e4e3;
+  --color-brand-success: #32926e;
+  --color-brand-surface: #ccefde;
+  --color-brand-accent: #71dd88;
+
+  --color-primary: var(--color-brand-primary);
+  --color-secondary: var(--color-brand-secondary);
 }
 
 @layer base {
   body {
     font-family: var(--font-body);
-    color: #000000; /* slate-900 */
-    background-color: #f8fafc; /* slate-50 */
+    color: var(--color-brand-dark);
+    background-color: var(--color-brand-bg);
   }
 }
 
 @layer components {
   .premium-card {
-    background-color: white;
-    border: 1px solid #f1f5f9; /* slate-100 */
-    box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+    background-color: #ffffff;
+    border: 1px solid rgba(79, 88, 97, 0.1);
+    box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
     transition: all 0.2s;
   }
   
   .premium-card:hover {
-    border-color: rgba(37, 99, 235, 0.3); /* blue-600/30 */
-    box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.05), 0 4px 6px -2px rgba(0, 0, 0, 0.02);
+    border-color: var(--color-brand-primary);
+    box-shadow: 0 10px 15px -3px rgba(101, 205, 143, 0.1);
   }
 
   .btn-primary {
-    background-image: green;/*linear-gradient(135deg, #0058be 0%, #2170e4 100%)*/
+    background-image: linear-gradient(135deg, #65cd8f 0%, #32926e 100%);
     color: white;
     font-weight: 700;
-    border-radius: 0.75rem; /* xl */
+    border-radius: 0.75rem;
     transition: all 0.2s;
-    box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.2);
+    box-shadow: 0 10px 15px -3px rgba(101, 205, 143, 0.2);
   }
   
   .btn-primary:active {
@@ -45,7 +53,7 @@
   }
 
   .signature-gradient {
-    background: green;
+    background: linear-gradient(135deg, #65cd8f 0%, #32926e 100%);
   }
 
   .nav-item-active::before {
@@ -55,7 +63,7 @@
     top: 0;
     height: 100%;
     width: 4px;
-    background: #ffffff;
+    background: var(--color-brand-accent);
     border-radius: 0 4px 4px 0;
   }
 }

@@ -1,16 +1,14 @@
 # Zowra Credit
 
-**Credit to buy goods (e.g. farm inputs) over USSD + M-Pesa**
+Zowra Credit is a USSD-based credit management system built on top of M-Pesa that helps informal groups create, confirm, and repay credit agreements in a structured and traceable way.
 
-Zowra Credit is a **FastAPI** backend that powers **USSD** (Africa’s Talking) and **Safaricom Daraja** (M-Pesa STK, C2B, optional B2C) so lenders and borrowers can **agree on credit for a purchase**, **seal it with a small consent payment**, **repay in full or in part**, and keep a **single source-of-truth ledger**—without a smartphone app for end users.
-
-A **SvelteKit** admin dashboard (`frontend/`) provides **sign-in**, **KPIs**, and **admin** views for operators (see **[QUICKSTART.md](QUICKSTART.md)** for API + DB + frontend setup). The **static portal** at `/portal/` remains an optional JSON viewer; **primary borrower/lender UX is USSD** (`/ussd`).
+The system combines a digital ledger with real mobile money transactions to provide trust, visibility, and accountability for community-based finance.
 
 ---
 
 ## About
 
-Zowra Credit targets **anyone who sells or buys on credit for real goods**—especially **farmers** needing inputs (seed, fertilizer, feed), **small shops** restocking inventory, and similar **purchase-on-credit** situations. It gives a **traceable** ledger: who offered credit for what amount, who accepted, what is still owed, and what was repaid—**tied to real M-Pesa events**. **Web dashboard:** login at `/login` (JWT), admin metrics via `VITE_ADMIN_API_TOKEN` on `/admin/*`.
+Zowra Credit targets **anyone who sells or buys goods and services on credit, such as **farmers** purchasing agricultural inputs , **small shops** restocking inventory, and similar **purchase-on-credit** situations. It gives a **traceable** ledger: who offered credit for what amount, who accepted, what is still owed, and what was repaid—**tied to real M-Pesa events**. **Web dashboard:** 
 
 **What it does**
 
@@ -26,17 +24,16 @@ Zowra Credit targets **anyone who sells or buys on credit for real goods**—esp
 
 ## Problem
 
-Buying **goods on credit** (inputs, stock, equipment) is common, but it is **poorly documented**. Agreements are often verbal, repayments are hard to reconcile, and **trust** breaks when nobody agrees on the balance. Smartphones and bank apps exclude many users.
+Informal credit and group finance are widely used across communities, but they are poorly tracked. Agreements are often verbal, repayment tracking is manual, and there is no standardized system to verify or enforce commitments.
 
 ## Solution
 
-Zowra Credit **binds each agreement and repayment to M-Pesa** and stores state in **PostgreSQL**:
+Zowra Credit provides:
 
-- **USSD** for menus (no app install).
-- **STK Push** for consent (small fee, default KES 1) and repayments.
-- **Account references** `ZOWRA-{id}` (consent) vs `LOAN-{id}` (repayment), plus **`stk_checkout_sessions`** so callbacks still route when Daraja omits metadata.
-- **API** + **SvelteKit frontend** + optional static portal for demos and integrations (`CLIENT_API_TOKEN` when set).
-
+- USSD-based credit creation
+- M-Pesa-based agreement confirmation (KES 1 digital signature)
+- Real-time debt tracking
+- Structured repayment tracking
 ---
 
 ## How it works (high level)
