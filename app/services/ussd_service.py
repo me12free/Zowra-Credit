@@ -9,6 +9,7 @@ from app.services.loan_service import (
     list_active_loans_for_phone,
     list_pending_incoming_for_borrower,
     list_repayable_loans_for_borrower,
+    min_partial_repayment_kes,
     reject_loan_by_borrower,
 )
 from app.utils.validators import (
@@ -54,6 +55,28 @@ def _parse_my_loans_prefix(parts: list[str]) -> tuple[int, list[str]]:
     return offset, parts[i:]
 
 
+def _partial_pay_con(loan) -> str:
+    m = min_partial_repayment_kes(loan)
+    return (
+        "CON Partial pay\n"
+        f"Max KES {float(loan.balance):.2f}\n"
+        f"Min KES {m:.2f}\n"
+        "Enter amount to repay"
+    )
+
+
+def _partial_repay_amount_allowed(loan, amount: float | None) -> bool:
+    """Full payoff always allowed; partial must be >= configured min (capped by balance)."""
+    if amount is None or amount <= 0:
+        return False
+    bal = float(loan.balance or 0)
+    if amount > bal + 0.01:
+        return False
+    if amount >= bal - 0.01:
+        return True
+    return amount + 0.01 >= min_partial_repayment_kes(loan)
+
+
 def _render_my_loans_list(phone: str, all_loans: list, offset: int) -> str:
     """Latest loans first (caller order). Shows one page + optional More."""
     total = len(all_loans)
@@ -91,20 +114,28 @@ def _status_short(loan, phone: str) -> str:
     if loan.status == "repaid":
         return "Settled"
     if loan.borrower_phone == n and loan.status == "confirmed":
-        if loan.balance > 0:
-            return f"Owe {loan.balance:.0f}"
-        return "Settled"
+        return "Active"
     if loan.lender_phone == n:
         return "Active"
     return "Active"
 
 
 def _one_line_summary(loan, phone: str, idx: int) -> str:
+    """List line: show outstanding balance when the credit is active (principal alone does not drop when repaying)."""
     n = normalize_phone(phone)
     role = "Borrow" if loan.borrower_phone == n else "Lend"
     st = _status_short(loan, phone)
     ir = float(getattr(loan, "interest_rate_percent", 0) or 0)
     extra = f" +{ir:.0f}%" if ir > 0 else ""
+    if loan.status == "pending":
+        return f"{idx}. {role} KES{loan.amount:.0f}{extra} | {st}"
+    bal = float(loan.balance or 0)
+    if loan.borrower_phone == n:
+        if bal > 0:
+            return f"{idx}. {role} KES{bal:.0f} left{extra} | {st}"
+        return f"{idx}. {role} KES{loan.amount:.0f}{extra} | {st}"
+    if bal > 0:
+        return f"{idx}. {role} KES{bal:.0f} due{extra} | {st}"
     return f"{idx}. {role} KES{loan.amount:.0f}{extra} | {st}"
 
 
@@ -136,13 +167,28 @@ def _loan_by_list_index(loans: list, idx: int):
     return loans[idx - 1]
 
 
-def _repay_instructions(loan_id: int, amount: float) -> str:
+def _repay_instructions(_loan_id: int, amount: float) -> str:
+    # M-Pesa account ref stays in Daraja metadata only; not shown in USSD copy.
     return (
         "END Pay via M-Pesa.\n"
         f"Amount: KES {amount:.2f}\n"
-        f"Account ref: LOAN-{loan_id}\n"
+        "Use the account reference from your M-Pesa prompt or SMS.\n"
         "Thank you for using Zowra Credit."
     )
+
+
+def _queue_repay_stk(
+    loan_id: int,
+    amount: float,
+    stk_queue: list[int],
+    repay_stk_queue: list[tuple[int, float]],
+) -> Tuple[str, list[int], list[tuple[int, float]]]:
+    """Queue Daraja STK for repayment; background task sends prompt to borrower."""
+    repay_stk_queue.append((loan_id, float(amount)))
+    return (
+        "END M-Pesa payment sent. Enter PIN.\n"
+        f"Amount KES {amount:.0f} — confirm on your phone."
+    ), stk_queue, repay_stk_queue
 
 
 def _main_menu() -> str:
@@ -167,96 +213,99 @@ def _strip_main_menu_back_prefix(parts: list[str]) -> list[str]:
     return out
 
 
-def handle_ussd(phone: str, text: str, db) -> Tuple[str, list[int]]:
+def handle_ussd(phone: str, text: str, db) -> Tuple[str, list[int], list[tuple[int, float]]]:
     """
-    Returns (ussd_text, loan_ids_to_stk_async).
+    Returns (ussd_text, loan_ids_for_consent_stk_async, (loan_id, amount_kes) for repayment_stk_async).
     """
     stk_queue: list[int] = []
+    repay_stk_queue: list[tuple[int, float]] = []
     if not validate_phone(phone):
-        return "END Invalid phone.", stk_queue
+        return "END Invalid phone.", stk_queue, repay_stk_queue
 
     raw = (text or "").strip()
     if raw == "":
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     parts = _strip_main_menu_back_prefix(raw.split("*"))
     if not parts or parts == [""]:
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     root = parts[0]
 
     if root == "1":
-        return _flow_create_credit(phone, parts, db, stk_queue)
+        return _flow_create_credit(phone, parts, db, stk_queue, repay_stk_queue)
 
     if root == "2":
-        return _flow_my_loans(phone, parts, db, stk_queue)
+        return _flow_my_loans(phone, parts, db, stk_queue, repay_stk_queue)
 
     if root == "3":
-        return _flow_repay(phone, parts, db, stk_queue)
+        return _flow_repay(phone, parts, db, stk_queue, repay_stk_queue)
 
     if root == "4":
-        return _flow_credit_requests(phone, parts, db, stk_queue)
+        return _flow_credit_requests(phone, parts, db, stk_queue, repay_stk_queue)
 
     if root == "9" and len(parts) == 1:
-        return "END Goodbye. Thank you for using Zowra Credit.", stk_queue
+        return "END Goodbye. Thank you for using Zowra Credit.", stk_queue, repay_stk_queue
 
-    return "END Invalid option. Dial again.", stk_queue
+    return "END Invalid option. Dial again.", stk_queue, repay_stk_queue
 
 
-def _flow_create_credit(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tuple[str, list[int]]:
+def _flow_create_credit(
+    phone: str, parts: list[str], db, stk_queue: list[int], repay_stk_queue: list[tuple[int, float]]
+) -> Tuple[str, list[int], list[tuple[int, float]]]:
     if len(parts) == 1:
         return (
             "CON Borrower phone\n"
             "2547... or 07... (spaces ok)\n"
             "0. Back"
-        ), stk_queue
+        ), stk_queue, repay_stk_queue
     if len(parts) == 2:
         if parts[1] == "0":
-            return _main_menu(), stk_queue
+            return _main_menu(), stk_queue, repay_stk_queue
         bn = normalize_phone(parts[1])
         if not validate_phone(bn):
-            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue
-        return "CON Amount (KES)\n0. Back", stk_queue
+            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue, repay_stk_queue
+        return "CON Amount (KES)\n0. Back", stk_queue, repay_stk_queue
     if len(parts) == 3:
         if parts[2] == "0":
-            return "CON Borrower phone (2547XXXXXXXX)\n0. Back", stk_queue
+            return "CON Borrower phone (2547XXXXXXXX)\n0. Back", stk_queue, repay_stk_queue
         borrower = parts[1]
         amount = parse_amount(parts[2])
         if amount is None or amount <= 0:
-            return "END Invalid amount.", stk_queue
+            return "END Invalid amount.", stk_queue, repay_stk_queue
         borrower_norm = normalize_phone(borrower)
         if not validate_phone(borrower_norm):
-            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue
+            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue, repay_stk_queue
         mx = int(settings.max_interest_rate_percent)
         return (
             f"CON Int% max {mx}\n"
             "0=none 0. Back"
-        ), stk_queue
+        ), stk_queue, repay_stk_queue
     if len(parts) == 4:
         if parts[3] == "0":
-            return "CON Amount (KES)\n0. Back", stk_queue
+            return "CON Amount (KES)\n0. Back", stk_queue, repay_stk_queue
         borrower = parts[1]
         amount = parse_amount(parts[2])
         ir = parse_interest_percent(parts[3])
         if amount is None or amount <= 0:
-            return "END Invalid amount.", stk_queue
+            return "END Invalid amount.", stk_queue, repay_stk_queue
         if ir is None:
-            return "END Interest 0-100 or 0.", stk_queue
+            return "END Interest 0-100 or 0.", stk_queue, repay_stk_queue
         borrower_norm = normalize_phone(borrower)
         if not validate_phone(borrower_norm):
-            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue
+            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue, repay_stk_queue
         lo, hi = settings.min_repayment_period_days, settings.max_repayment_period_days
         return (
             f"CON Days {lo}-{hi}\n"
             "0. Back"
-        ), stk_queue
+        ), stk_queue, repay_stk_queue
     if len(parts) == 5:
         if parts[4] == "0":
             mx = int(settings.max_interest_rate_percent)
             return (
                 f"CON Int% max {mx}\n"
                 "0=none 0. Back"
-            ), stk_queue
+            ), stk_queue, repay_stk_queue
         borrower = parts[1]
         amount = parse_amount(parts[2])
         ir = parse_interest_percent(parts[3])
@@ -266,14 +315,14 @@ def _flow_create_credit(phone: str, parts: list[str], db, stk_queue: list[int]) 
             max_days=settings.max_repayment_period_days,
         )
         if amount is None or amount <= 0:
-            return "END Invalid amount.", stk_queue
+            return "END Invalid amount.", stk_queue, repay_stk_queue
         if ir is None:
-            return "END Interest 0-100 or 0.", stk_queue
+            return "END Interest 0-100 or 0.", stk_queue, repay_stk_queue
         if days is None:
-            return "END Invalid days.", stk_queue
+            return "END Invalid days.", stk_queue, repay_stk_queue
         borrower_norm = normalize_phone(borrower)
         if not validate_phone(borrower_norm):
-            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue
+            return "END Invalid no. Kenya mobile 07 or 2547.", stk_queue, repay_stk_queue
         loan = create_loan(
             db,
             phone,
@@ -282,14 +331,14 @@ def _flow_create_credit(phone: str, parts: list[str], db, stk_queue: list[int]) 
             interest_rate_percent=ir,
             repayment_period_days=days,
         )
-        return ussd_loan_created_end_message(loan, consent_fee_kes=settings.consent_fee_kes), stk_queue
-    return "END Invalid input.", stk_queue
+        return ussd_loan_created_end_message(loan, consent_fee_kes=settings.consent_fee_kes), stk_queue, repay_stk_queue
+    return "END Invalid input.", stk_queue, repay_stk_queue
 
 
-def _flow_my_loans(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tuple[str, list[int]]:
+def _flow_my_loans(phone: str, parts: list[str], db, stk_queue: list[int], repay_stk_queue: list[tuple[int, float]]) -> Tuple[str, list[int], list[tuple[int, float]]]:
     all_loans = list_active_loans_for_phone(db, phone)
     if not all_loans:
-        return "END No active loans. Use option 1 or 4.", stk_queue
+        return "END No active loans. Use option 1 or 4.", stk_queue, repay_stk_queue
 
     offset, tail = _parse_my_loans_prefix(parts)
     # Stale session: offset past end → show last page
@@ -297,17 +346,17 @@ def _flow_my_loans(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tu
         offset = max(0, ((len(all_loans) - 1) // MY_LOANS_PAGE_SIZE) * MY_LOANS_PAGE_SIZE)
 
     if not tail:
-        return _render_my_loans_list(phone, all_loans, offset), stk_queue
+        return _render_my_loans_list(phone, all_loans, offset), stk_queue, repay_stk_queue
 
     if tail[0] == "0" and len(tail) == 1:
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     # Deep back to main: …*0*0 (e.g. after Back twice)
     if len(parts) >= 4 and parts[-2] == "0" and parts[-1] == "0":
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     if not tail[0].isdigit():
-        return "END Invalid choice.", stk_queue
+        return "END Invalid choice.", stk_queue, repay_stk_queue
 
     page = all_loans[offset : offset + MY_LOANS_PAGE_SIZE]
     n = len(page)
@@ -316,49 +365,45 @@ def _flow_my_loans(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tu
 
     if more_key is not None and sel == more_key:
         if len(tail) != 1:
-            return "END Invalid.", stk_queue
+            return "END Invalid.", stk_queue, repay_stk_queue
         nxt = offset + MY_LOANS_PAGE_SIZE
         if nxt >= len(all_loans):
-            return _render_my_loans_list(phone, all_loans, offset), stk_queue
-        return _render_my_loans_list(phone, all_loans, nxt), stk_queue
+            return _render_my_loans_list(phone, all_loans, offset), stk_queue, repay_stk_queue
+        return _render_my_loans_list(phone, all_loans, nxt), stk_queue, repay_stk_queue
 
     if sel < 1 or sel > n:
-        return "END Invalid loan number.", stk_queue
+        return "END Invalid loan number.", stk_queue, repay_stk_queue
 
     loan = all_loans[offset + sel - 1]
     rest = tail[1:]
 
     if not rest:
-        return _loan_detail_con(phone, loan, sel), stk_queue
+        return _loan_detail_con(phone, loan, sel), stk_queue, repay_stk_queue
 
     act = rest[0]
     if act in ("0", "9"):
-        return _render_my_loans_list(phone, all_loans, offset), stk_queue
+        return _render_my_loans_list(phone, all_loans, offset), stk_queue, repay_stk_queue
     if act == "1":
         if len(rest) == 1:
-            return _my_loan_action1(phone, loan, sel, db, stk_queue)
+            return _my_loan_action1(phone, loan, sel, db, stk_queue, repay_stk_queue)
         sub = rest[1]
         if sub == "0":
-            return _loan_detail_con(phone, loan, sel), stk_queue
+            return _loan_detail_con(phone, loan, sel), stk_queue, repay_stk_queue
         if sub == "1":
-            return _repay_full_or_accept(phone, loan, stk_queue)
+            return _repay_full_or_accept(phone, loan, stk_queue, repay_stk_queue)
         if sub == "2":
             if len(rest) >= 3:
                 amount = parse_amount(rest[2])
                 n = normalize_phone(phone)
                 if loan.borrower_phone != n or loan.status != "confirmed" or loan.balance <= 0:
-                    return "END Cannot repay.", stk_queue
-                if amount is None or amount <= 0 or amount > loan.balance + 0.01:
-                    return "END Invalid amount.", stk_queue
-                return _repay_instructions(loan.id, amount), stk_queue
-            return (
-                "CON Partial pay\n"
-                f"Max KES {loan.balance:.2f}\n"
-                "Enter amount after * (last segment)."
-            ), stk_queue
-        return "END Invalid.", stk_queue
+                    return "END Cannot repay.", stk_queue, repay_stk_queue
+                if not _partial_repay_amount_allowed(loan, amount):
+                    return "END Invalid amount.", stk_queue, repay_stk_queue
+                return _queue_repay_stk(loan.id, amount, stk_queue, repay_stk_queue)
+            return _partial_pay_con(loan), stk_queue, repay_stk_queue
+        return "END Invalid.", stk_queue, repay_stk_queue
 
-    return "END Invalid flow.", stk_queue
+    return "END Invalid flow.", stk_queue, repay_stk_queue
 
 
 def _requests_one_line(loan, idx: int) -> str:
@@ -401,28 +446,28 @@ def _incoming_request_detail_con(phone: str, loan) -> str:
     return "\n".join(lines)
 
 
-def _flow_credit_requests(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tuple[str, list[int]]:
+def _flow_credit_requests(phone: str, parts: list[str], db, stk_queue: list[int], repay_stk_queue: list[tuple[int, float]]) -> Tuple[str, list[int], list[tuple[int, float]]]:
     all_incoming = list_pending_incoming_for_borrower(db, phone)
     if len(parts) == 1:
         if not all_incoming:
-            return "END No pending offers.", stk_queue
-        return _render_requests_list(phone, all_incoming, 0), stk_queue
+            return "END No pending offers.", stk_queue, repay_stk_queue
+        return _render_requests_list(phone, all_incoming, 0), stk_queue, repay_stk_queue
 
     offset, tail = _parse_requests_prefix(parts)
     if offset >= len(all_incoming):
         offset = max(0, ((len(all_incoming) - 1) // MY_LOANS_PAGE_SIZE) * MY_LOANS_PAGE_SIZE)
 
     if not tail:
-        return _render_requests_list(phone, all_incoming, offset), stk_queue
+        return _render_requests_list(phone, all_incoming, offset), stk_queue, repay_stk_queue
 
     if tail[0] == "0" and len(tail) == 1:
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     if len(parts) >= 4 and parts[-2] == "0" and parts[-1] == "0":
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     if not tail[0].isdigit():
-        return "END Invalid choice.", stk_queue
+        return "END Invalid choice.", stk_queue, repay_stk_queue
 
     page = all_incoming[offset : offset + MY_LOANS_PAGE_SIZE]
     n = len(page)
@@ -431,38 +476,38 @@ def _flow_credit_requests(phone: str, parts: list[str], db, stk_queue: list[int]
 
     if more_key is not None and sel == more_key:
         if len(tail) != 1:
-            return "END Invalid.", stk_queue
+            return "END Invalid.", stk_queue, repay_stk_queue
         nxt = offset + MY_LOANS_PAGE_SIZE
         if nxt >= len(all_incoming):
-            return _render_requests_list(phone, all_incoming, offset), stk_queue
-        return _render_requests_list(phone, all_incoming, nxt), stk_queue
+            return _render_requests_list(phone, all_incoming, offset), stk_queue, repay_stk_queue
+        return _render_requests_list(phone, all_incoming, nxt), stk_queue, repay_stk_queue
 
     if sel < 1 or sel > n:
-        return "END Invalid offer.", stk_queue
+        return "END Invalid offer.", stk_queue, repay_stk_queue
 
     loan = all_incoming[offset + sel - 1]
     rest = tail[1:]
 
     if not rest:
-        return _incoming_request_detail_con(phone, loan), stk_queue
+        return _incoming_request_detail_con(phone, loan), stk_queue, repay_stk_queue
 
     act = rest[0]
     if act in ("0", "9"):
-        return _render_requests_list(phone, all_incoming, offset), stk_queue
+        return _render_requests_list(phone, all_incoming, offset), stk_queue, repay_stk_queue
     if act == "1":
         if len(rest) == 1:
             stk_queue.append(loan.id)
             return (
                 "END M-Pesa prompt sent. Enter PIN to sign consent."
-            ), stk_queue
-        return "END Invalid.", stk_queue
+            ), stk_queue, repay_stk_queue
+        return "END Invalid.", stk_queue, repay_stk_queue
     if act == "2":
         if len(rest) == 1:
             ok = reject_loan_by_borrower(db, loan.id, phone)
             if not ok:
-                return "END Offer no longer available.", stk_queue
-            return "END Offer declined.", stk_queue
-    return "END Invalid flow.", stk_queue
+                return "END Offer no longer available.", stk_queue, repay_stk_queue
+            return "END Offer declined.", stk_queue, repay_stk_queue
+    return "END Invalid flow.", stk_queue, repay_stk_queue
 
 
 def _loan_detail_con(phone: str, loan, idx: int) -> str:
@@ -472,6 +517,9 @@ def _loan_detail_con(phone: str, loan, idx: int) -> str:
         f"CON {headline}",
         f"Principal KES {loan.amount:.2f} | Bal KES {loan.balance:.2f}",
     ]
+    if loan.status in ("confirmed", "repaid"):
+        ap = float(getattr(loan, "amount_repaid", 0) or 0)
+        lines.append(f"Paid KES {ap:.2f}")
     ir = float(getattr(loan, "interest_rate_percent", 0) or 0)
     if ir > 0:
         tr = float(getattr(loan, "total_repayable", loan.amount) or loan.amount)
@@ -483,12 +531,12 @@ def _loan_detail_con(phone: str, loan, idx: int) -> str:
     return "\n".join(lines)
 
 
-def _my_loan_action1(phone: str, loan, idx: int, db, stk_queue: list[int]) -> Tuple[str, list[int]]:
+def _my_loan_action1(phone: str, loan, idx: int, db, stk_queue: list[int], repay_stk_queue: list[tuple[int, float]]) -> Tuple[str, list[int], list[tuple[int, float]]]:
     n = normalize_phone(phone)
     if loan.borrower_phone == n and loan.status == "pending":
         return (
             "END Open menu 4 Requests to review and sign consent."
-        ), stk_queue
+        ), stk_queue, repay_stk_queue
     if loan.borrower_phone == n and loan.status == "confirmed" and loan.balance > 0:
         return (
             "CON Repay\n"
@@ -496,77 +544,72 @@ def _my_loan_action1(phone: str, loan, idx: int, db, stk_queue: list[int]) -> Tu
             "1. Pay full\n"
             "2. Pay partial\n"
             "0. Back"
-        ), stk_queue
-    return "END Nothing to do here.", stk_queue
+        ), stk_queue, repay_stk_queue
+    return "END Nothing to do here.", stk_queue, repay_stk_queue
 
 
-def _repay_full_or_accept(phone: str, loan, stk_queue: list[int]) -> Tuple[str, list[int]]:
+def _repay_full_or_accept(phone: str, loan, stk_queue: list[int], repay_stk_queue: list[tuple[int, float]]) -> Tuple[str, list[int], list[tuple[int, float]]]:
     if loan.borrower_phone != normalize_phone(phone) or loan.status != "confirmed" or loan.balance <= 0:
-        return "END Cannot repay.", stk_queue
-    return _repay_instructions(loan.id, loan.balance), stk_queue
+        return "END Cannot repay.", stk_queue, repay_stk_queue
+    return _queue_repay_stk(loan.id, loan.balance, stk_queue, repay_stk_queue)
 
 
-def _flow_repay(phone: str, parts: list[str], db, stk_queue: list[int]) -> Tuple[str, list[int]]:
+def _flow_repay(phone: str, parts: list[str], db, stk_queue: list[int], repay_stk_queue: list[tuple[int, float]]) -> Tuple[str, list[int], list[tuple[int, float]]]:
     repayable = list_repayable_loans_for_borrower(db, phone)[:MAX_LOANS_SHOWN]
 
     if len(parts) == 1:
         if not repayable:
-            return "END No loans to repay (menu 4 Requests first).", stk_queue
+            return "END No loans to repay (menu 4 Requests first).", stk_queue, repay_stk_queue
         lines = ["CON Repay | pick loan"]
         for i, loan in enumerate(repayable, start=1):
             lines.append(f"{i}. Owe KES {loan.balance:.0f}")
         lines.append("0 Main menu")
-        return "\n".join(lines), stk_queue
+        return "\n".join(lines), stk_queue, repay_stk_queue
 
     if len(parts) == 2:
         sel = parts[1]
         if sel == "0":
-            return _main_menu(), stk_queue
+            return _main_menu(), stk_queue, repay_stk_queue
         if not sel.isdigit():
-            return "END Invalid.", stk_queue
+            return "END Invalid.", stk_queue, repay_stk_queue
         idx = int(sel)
         loan = _loan_by_list_index(repayable, idx)
         if not loan:
-            return "END Invalid loan.", stk_queue
+            return "END Invalid loan.", stk_queue, repay_stk_queue
         return (
             "CON Repay\n"
             f"Balance KES {loan.balance:.2f}\n"
             "1. Pay full\n"
             "2. Pay partial\n"
             "0. Back"
-        ), stk_queue
+        ), stk_queue, repay_stk_queue
 
     # Same as My loans: 3*idx*0 then 0 -> 3*idx*0*0 for main menu.
     if len(parts) == 4 and parts[2] == "0" and parts[3] == "0":
-        return _main_menu(), stk_queue
+        return _main_menu(), stk_queue, repay_stk_queue
 
     if len(parts) == 3:
         idx = int(parts[1]) if parts[1].isdigit() else -1
         loan = _loan_by_list_index(repayable, idx)
         if not loan:
-            return "END Invalid loan.", stk_queue
+            return "END Invalid loan.", stk_queue, repay_stk_queue
         sub = parts[2]
         if sub == "0":
-            return _flow_repay(phone, ["3"], db, stk_queue)
+            return _flow_repay(phone, ["3"], db, stk_queue, repay_stk_queue)
         if sub == "1":
-            return _repay_instructions(loan.id, loan.balance), stk_queue
+            return _queue_repay_stk(loan.id, loan.balance, stk_queue, repay_stk_queue)
         if sub == "2":
-            return (
-                "CON Partial pay\n"
-                f"Max KES {loan.balance:.2f}\n"
-                "Enter: 3*<same #>*2*<amount>\n"
-                f"e.g. 3*{idx}*2*100"
-            ), stk_queue
-        return "END Invalid.", stk_queue
+            return _partial_pay_con(loan), stk_queue, repay_stk_queue
+        return "END Invalid.", stk_queue, repay_stk_queue
 
     if len(parts) == 4:
         idx = int(parts[1]) if parts[1].isdigit() else -1
         loan = _loan_by_list_index(repayable, idx)
         if not loan or parts[2] != "2":
-            return "END Invalid.", stk_queue
+            return "END Invalid.", stk_queue, repay_stk_queue
         amount = parse_amount(parts[3])
-        if amount is None or amount <= 0 or amount > loan.balance + 0.01:
-            return "END Invalid amount.", stk_queue
-        return _repay_instructions(loan.id, amount), stk_queue
+        if not _partial_repay_amount_allowed(loan, amount):
+            return "END Invalid amount.", stk_queue, repay_stk_queue
+        return _queue_repay_stk(loan.id, amount, stk_queue, repay_stk_queue)
 
-    return "END Invalid flow.", stk_queue
+    return "END Invalid flow.", stk_queue, repay_stk_queue

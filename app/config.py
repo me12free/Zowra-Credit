@@ -43,6 +43,10 @@ class Settings:
     min_repayment_period_days: int = int(os.getenv("MIN_REPAYMENT_PERIOD_DAYS", "1"))
     max_repayment_period_days: int = int(os.getenv("MAX_REPAYMENT_PERIOD_DAYS", "365"))
     default_repayment_period_days: int = int(os.getenv("DEFAULT_REPAYMENT_PERIOD_DAYS", "30"))
+    # USSD partial repay: min installment = min(remaining balance, principal * this % / 100). Use 0 for 1 KES floor only.
+    min_partial_repay_percent_of_principal: float = float(
+        os.getenv("MIN_PARTIAL_REPAY_PERCENT_OF_PRINCIPAL", "10")
+    )
     # Borrower STK to seal pending loan (not a repayment); integer KES sent to Daraja
     consent_fee_kes: float = float(os.getenv("CONSENT_FEE_KES", "1"))
     # Set ZOWRA_TESTING=1 to allow sqlite in-memory DB (pytest only)
@@ -52,6 +56,28 @@ class Settings:
     resend_from_email: str = os.getenv("RESEND_FROM_EMAIL", "")
     # Future: Africa's Talking SMS when implementing notify-by-SMS
     at_sms_enabled: bool = os.getenv("AT_SMS_ENABLED", "").lower() in ("1", "true", "yes")
+    # Use sandbox SMS endpoint (https://api.sandbox.africastalking.com/...). If unset, enabled when AT_USERNAME is "sandbox".
+    at_sms_sandbox: bool = (
+        os.getenv("AT_SMS_SANDBOX", "").lower() in ("1", "true", "yes")
+        or os.getenv("AT_USERNAME", "").strip().lower() == "sandbox"
+    )
+    # Disbursement: fee bands JSON array of {min_kes, max_kes, fee_kes}; empty = built-in defaults
+    disbursement_fee_bands_json: str = os.getenv("DISBURSEMENT_FEE_BANDS_JSON", "")
+    # B2C not run if net < this (whole KES)
+    min_disbursement_kes: int = int(os.getenv("MIN_DISBURSEMENT_KES", "10"))
+    # Run background disbursement tick in API lifespan (set 0 to disable; use standalone worker)
+    disbursement_worker_interval_sec: int = int(os.getenv("DISBURSEMENT_WORKER_INTERVAL_SEC", "30"))
+    # Daraja B2C (Business Payment) — optional; worker skips/fails if unset
+    mpesa_b2c_enabled: bool = os.getenv("MPESA_B2C_ENABLED", "").lower() in ("1", "true", "yes")
+    mpesa_b2c_url: str = os.getenv(
+        "MPESA_B2C_URL",
+        "https://sandbox.safaricom.co.ke/mpesa/b2c/v1/paymentrequest",
+    )
+    # Encrypted initiator password from Daraja (security credential)
+    mpesa_b2c_security_credential: str = os.getenv("MPESA_B2C_SECURITY_CREDENTIAL", "")
+    mpesa_b2c_queue_timeout_url: str = os.getenv("MPESA_B2C_QUEUE_TIMEOUT_URL", "")
+    mpesa_b2c_result_url: str = os.getenv("MPESA_B2C_RESULT_URL", "")
+    mpesa_b2c_command_id: str = os.getenv("MPESA_B2C_COMMAND_ID", "BusinessPayment")
 
 
 settings = Settings()

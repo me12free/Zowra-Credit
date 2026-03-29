@@ -15,9 +15,76 @@ from app.utils.validators import normalize_phone
 
 logger = logging.getLogger(__name__)
 
+# Tolerance when comparing stored loan balances to sum(payments) ledger (float noise).
+_LEDGER_RECONCILE_EPS = 0.02
+
+
+def reconcile_loan_balances_from_payments(db: Session, loans: list[Loan]) -> None:
+    """
+    Recompute amount_repaid and balance from repayment rows (self-heal drift).
+    Pending loans are unchanged. Idempotent when ledger already matches the loans table.
+    """
+    if not loans:
+        return
+    ids = [ln.id for ln in loans]
+    sums = (
+        db.query(Payment.loan_id, func.coalesce(func.sum(Payment.amount), 0.0))
+        .filter(Payment.loan_id.in_(ids), Payment.payment_type == "repayment")
+        .group_by(Payment.loan_id)
+        .all()
+    )
+    repaid_by_id = {int(lid): float(s or 0.0) for lid, s in sums}
+    now = datetime.now(timezone.utc)
+    changed = False
+    for loan in loans:
+        if loan.status == "pending":
+            continue
+        if loan.status == "rejected":
+            continue
+        tr = float(loan.total_repayable)
+        repaid = round(repaid_by_id.get(loan.id, 0.0), 2)
+        expected_bal = max(round(tr - repaid, 2), 0.0)
+        ar = float(loan.amount_repaid or 0.0)
+        bal = float(loan.balance or 0.0)
+        if abs(ar - repaid) <= _LEDGER_RECONCILE_EPS and abs(bal - expected_bal) <= _LEDGER_RECONCILE_EPS:
+            continue
+        loan.amount_repaid = repaid
+        loan.balance = expected_bal
+        changed = True
+        if expected_bal <= 0 and loan.status == "confirmed":
+            loan.status = "repaid"
+            if getattr(loan, "repaid_at", None) is None:
+                loan.repaid_at = now
+        elif expected_bal > 0 and loan.status == "repaid":
+            # Ledger shows outstanding again — keep repaid unless payments prove otherwise (admin fix)
+            loan.status = "confirmed"
+            loan.repaid_at = None
+    if changed:
+        db.commit()
+        for loan in loans:
+            db.refresh(loan)
+
 
 def clamp_interest_rate_percent(ir: float) -> float:
     return max(0.0, min(float(ir), float(settings.max_interest_rate_percent)))
+
+
+def min_partial_repayment_kes(loan: Loan) -> float:
+    """
+    Minimum amount for a partial installment (when not paying the full remaining balance).
+    Floor = principal * (MIN_PARTIAL_REPAY_PERCENT_OF_PRINCIPAL / 100). If the remaining
+    balance is below that floor, the minimum is the full balance (must clear remainder).
+    """
+    bal = float(loan.balance or 0.0)
+    if bal <= 0:
+        return 0.0
+    pct = float(settings.min_partial_repay_percent_of_principal)
+    principal = float(loan.amount)
+    if pct <= 0:
+        floor = 1.0
+    else:
+        floor = principal * (pct / 100.0)
+    return round(min(bal, floor), 2)
 
 
 def clamp_repayment_period_days(d: int) -> int:
@@ -89,18 +156,20 @@ def create_loan(
 
 def list_loans_for_phone(db: Session, phone: str) -> list[Loan]:
     normalized = normalize_phone(phone)
-    return (
+    loans = (
         db.query(Loan)
         .filter(or_(Loan.lender_phone == normalized, Loan.borrower_phone == normalized))
         .order_by(Loan.created_at.desc(), Loan.id.desc())
         .all()
     )
+    reconcile_loan_balances_from_payments(db, loans)
+    return loans
 
 
 def list_active_loans_for_phone(db: Session, phone: str) -> list[Loan]:
     """USSD menu 2 (My loans): pending and confirmed only — excludes repaid and rejected."""
     normalized = normalize_phone(phone)
-    return (
+    loans = (
         db.query(Loan)
         .filter(
             or_(Loan.lender_phone == normalized, Loan.borrower_phone == normalized),
@@ -109,6 +178,8 @@ def list_active_loans_for_phone(db: Session, phone: str) -> list[Loan]:
         .order_by(Loan.created_at.desc(), Loan.id.desc())
         .all()
     )
+    reconcile_loan_balances_from_payments(db, loans)
+    return [ln for ln in loans if ln.status in ("pending", "confirmed")]
 
 
 def list_pending_incoming_for_borrower(db: Session, phone: str) -> list[Loan]:
@@ -149,16 +220,17 @@ def reject_loan_by_borrower(db: Session, loan_id: int, borrower_phone: str) -> O
 def list_repayable_loans_for_borrower(db: Session, phone: str) -> list[Loan]:
     """Confirmed loans with outstanding balance (borrower may repay)."""
     normalized = normalize_phone(phone)
-    return (
+    loans = (
         db.query(Loan)
         .filter(
             Loan.borrower_phone == normalized,
             Loan.status == "confirmed",
-            Loan.balance > 0,
         )
         .order_by(Loan.created_at.desc(), Loan.id.desc())
         .all()
     )
+    reconcile_loan_balances_from_payments(db, loans)
+    return [ln for ln in loans if float(ln.balance or 0) > 0]
 
 
 def get_loans_grouped_for_phone(db: Session, phone: str) -> dict:
@@ -183,7 +255,7 @@ def get_loans_grouped_for_phone(db: Session, phone: str) -> dict:
 
 def get_loan_by_id_for_phone(db: Session, loan_id: int, phone: str) -> Optional[Loan]:
     normalized = normalize_phone(phone)
-    return (
+    loan = (
         db.query(Loan)
         .filter(
             Loan.id == loan_id,
@@ -191,6 +263,9 @@ def get_loan_by_id_for_phone(db: Session, loan_id: int, phone: str) -> Optional[
         )
         .first()
     )
+    if loan is not None:
+        reconcile_loan_balances_from_payments(db, [loan])
+    return loan
 
 
 def apply_payment(
@@ -214,6 +289,7 @@ def apply_payment(
         payer_phone=normalize_phone(payer_phone),
     )
     db.add(payment)
+    db.flush()
 
     obligation = float(loan.total_repayable)
     now = datetime.now(timezone.utc)
@@ -250,6 +326,12 @@ def apply_payment(
             int(getattr(loan, "repayment_period_days", settings.default_repayment_period_days) or settings.default_repayment_period_days)
         )
         loan.maturity_date = loan.confirmed_at + timedelta(days=pd)
+
+    db.flush()
+    if payment_type == "repayment":
+        from app.services.disbursement_service import try_enqueue_disbursement_job
+
+        try_enqueue_disbursement_job(db, loan, payment)
 
     db.commit()
     db.refresh(loan)
@@ -321,6 +403,8 @@ def list_payments_for_loan(db: Session, loan_id: int) -> list[Payment]:
 
 def get_user_dashboard_summary(db: Session, phone: str) -> dict:
     normalized = normalize_phone(phone)
+    # Align loan rows with payments ledger before aggregates (same as list views).
+    list_loans_for_phone(db, phone)
     # Principal counts as lent/borrowed only after borrower accepts (confirmed or repaid).
     lent_total = (
         db.query(func.coalesce(func.sum(Loan.amount), 0.0))

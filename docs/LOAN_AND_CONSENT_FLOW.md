@@ -2,6 +2,8 @@
 
 This document is the **source of truth** for product behaviour: what gets captured at creation, what the **borrower** sees on USSD before any M-Pesa prompt, when a loan becomes **active**, and how that differs from **repayment**.
 
+For **fees (consent + disbursement)**, **paybill settlement**, **B2C to lenders**, and the **disbursement worker**, see [FEES_AND_SETTLEMENT.md](FEES_AND_SETTLEMENT.md).
+
 ## Actors
 
 | Role | Meaning |

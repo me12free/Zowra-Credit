@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -7,11 +8,12 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.openapi.utils import get_openapi
 
 from app.config import settings
-from app.database import Base, engine
+from app.database import Base, SessionLocal, engine
 from app.db_migrate import run_migrations
-from app.models import loan, payment, user  # noqa: F401
+from app.models import disbursement_job, loan, payment, stk_checkout_session, user  # noqa: F401
 from app.routes import admin, health, loans, mpesa, ussd
 from app.services import mpesa_service
+from app.services.disbursement_service import process_pending_disbursement_jobs
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
@@ -26,7 +28,31 @@ async def lifespan(_: FastAPI):
     run_migrations(engine)
     logger.info("Database initialized successfully.")
     mpesa_service.warn_if_passkey_invalid()
+
+    worker_task = None
+    if settings.disbursement_worker_interval_sec > 0:
+
+        async def _disbursement_worker_loop() -> None:
+            while True:
+                db = SessionLocal()
+                try:
+                    process_pending_disbursement_jobs(db, limit=10)
+                except Exception:
+                    logger.exception("Disbursement worker tick failed")
+                finally:
+                    db.close()
+                await asyncio.sleep(settings.disbursement_worker_interval_sec)
+
+        worker_task = asyncio.create_task(_disbursement_worker_loop())
+
     yield
+
+    if worker_task:
+        worker_task.cancel()
+        try:
+            await worker_task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(

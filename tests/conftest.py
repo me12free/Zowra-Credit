@@ -5,6 +5,7 @@ import os
 os.environ["ZOWRA_TESTING"] = "1"
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ.setdefault("CLIENT_API_TOKEN", "")
+os.environ.setdefault("DISBURSEMENT_WORKER_INTERVAL_SEC", "0")
 
 import pytest
 from fastapi.testclient import TestClient
