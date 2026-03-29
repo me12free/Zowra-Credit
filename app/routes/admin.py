@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.payment import Payment
 from app.services.loan_service import get_admin_dashboard_summary, list_all_loans, list_users
 from app.utils.security import is_admin_token_valid
 
@@ -53,4 +54,21 @@ def admin_loans(offset: int = 0, limit: int = 100, db: Session = Depends(get_db)
             "maturity_date": loan.maturity_date.isoformat() if loan.maturity_date else None,
         }
         for loan in loans
+    ]
+
+
+@router.get("/payments", dependencies=[Depends(require_admin)])
+def admin_payments(offset: int = 0, limit: int = 100, db: Session = Depends(get_db)) -> list[dict]:
+    payments = db.query(Payment).order_by(Payment.id.desc()).offset(offset).limit(limit).all()
+    return [
+        {
+            "id": p.id,
+            "loan_id": p.loan_id,
+            "amount": p.amount,
+            "payment_type": p.payment_type,
+            "mpesa_ref": p.mpesa_ref,
+            "payer_phone": p.payer_phone,
+            "created_at": p.created_at,
+        }
+        for p in payments
     ]

@@ -9,6 +9,9 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     phone = Column(String(15), unique=True, index=True, nullable=False)
+    email = Column(String(255), unique=True, index=True, nullable=True)
+    full_name = Column(String(255), nullable=True)
+    hashed_password = Column(String(255), nullable=True)
     role = Column(String(20), default="farmer", nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
