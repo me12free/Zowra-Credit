@@ -290,6 +290,10 @@ async def simulate_mpesa_payload(payload: dict, db: Session = Depends(get_db)) -
     )
     if not updated:
         raise HTTPException(status_code=404, detail="No pending loan found")
+    # Keep /mpesa/simulate("signature") behavior consistent with the real
+    # Daraja STK callback path: consent success confirms the loan and triggers
+    # lender/borrower activation notifications.
+    _notify_loan_activated(db, updated)
     return {
         "message": "signature recorded",
         "loan_id": updated.id,
